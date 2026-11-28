@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6
+
+- New: **Install / update addon** can take the addon from GitHub. With the update check on, the button asks the repository `StatTracker-Addon` for its newest release and uses it when it is newer than both the addon that comes with the program and the installed one. The ZIP is checked against its checksum file (no checksum, no addon) and every file in it is checked before anything is unpacked. If anything fails, or the update check is off, the addon that comes with the program is installed and the log says why. A newer addon therefore reaches you without a new program release.
+- New: the status line shows "(new: x.y.z)" behind the version of the installed addon when the check at start (or *Check for updates*) found a newer addon at GitHub. There is no dialog for it, and the log says nothing when GitHub has nothing newer.
+- Changed: the setting *Check for updates at start* now covers the program and the addon. With it off, no request is sent and the button installs the addon that comes with the program. The only network requests are these checks and the downloads that follow your click.
+- Note: the addon itself is unchanged (still 0.2.5). The button never overwrites a newer installed addon, whichever source it uses.
+- Docs: both READMEs, the landing page and `docs/DEVELOPMENT.md` describe the check and the download of the addon.
+- Developer: `updater.prepare_addon` (at most 2 MB, checksum mandatory, every entry of the archive is checked before anything is written, extraction entry by entry into `_addon_pending/`), `actions.fetch_addon_release`, `actions.prepare_addon_source` (`AddonSource`: the newest release is used only when it is strictly newer than the bundled and the installed addon, the `.toc` of the ZIP must carry the version of the release tag), `app_info.ADDON_*`; `tests/test_updater_addon.py` and `tests/test_addon_source.py`.
+
 ## 0.2.5
 
 - New: after a click on **Install / update addon** the log names the CurseForge page of the addon, where its updates arrive (a link that can be clicked or copied). It is only text: nothing is asked online, there is no "update available" check.
