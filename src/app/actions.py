@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # actions.py
 # StatTracker - what the main window does, without any widget: run the import (run_parser), the Excel export
-# (run_export), the status line, the update check and the update download. The window (Qt, src/app/main_window.py)
+# (run_export), the status line, the update check, the update download and the choice of the addon source (bundled copy or
+# the newest release at GitHub, prepare_addon_source). The window (Qt, src/app/main_window.py)
 # only shows the results and runs the slow parts in threads. Moved out of the Tk window; the rules are unchanged.
 
 import contextlib
@@ -11,6 +12,7 @@ import io
 import json
 import sqlite3
 import urllib.error
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -235,9 +237,11 @@ def other_accounts(root, variant, account):
             if a != account and wow_install.saved_vars_path(root / variant, a).is_file()]
 
 
-def status_parts(root, variants, account, variant):
+def status_parts(root, variants, account, variant, addon_latest=None):
     """The parts of the status line for a usable game folder (the window joins them): the game folder; for every game version that is read, whether
-    it has the data file of the account and when it was written; the state of the addon in `variant`, the game version the addon buttons act on."""
+    it has the data file of the account and when it was written; the state of the addon in `variant`, the game version the addon buttons act on.
+    addon_latest: the newest addon version at GitHub as the start check found it (release_version of its release), or None; an installed addon in
+    order ("ok") that is older than it shows "(new: ...)", every other state of the addon is shown as it is."""
     parts = [t("status_game", path=root)]
     if not account:
         parts.append(t("status_no_account"))
@@ -254,7 +258,10 @@ def status_parts(root, variants, account, variant):
     if status[0] == "missing":
         parts.append(t("status_addon_missing"))
     elif status[0] == "ok":
-        parts.append(t("status_addon_ok", version=status[1]))
+        if addon_latest and app_info.is_newer(addon_latest, status[1]):
+            parts.append(t("status_addon_new", installed=status[1], latest=addon_latest))
+        else:
+            parts.append(t("status_addon_ok", version=status[1]))
     elif status[0] == "outdated":
         parts.append(t("status_addon_outdated", installed=status[1], bundled=status[2]))
     elif status[0] == "interface":
@@ -291,3 +298,75 @@ def download_update(data):
     except Exception as exc:  # thread boundary: a worker that dies silently leaves the update flag set
         return ("update_failed", f"{type(exc).__name__}: {exc}")
     return ("apply", payload)
+
+
+# ------------------------------------------------------------------ the addon from GitHub (R2b)
+@dataclass
+class AddonSource:
+    """Where the install button takes the addon from. `folder` is the checked and unpacked addon of the newest GitHub release (the window
+    installs it with wow_install.install_addon(addon_src=folder) and then calls updater.clear_addon_pending); None = the bundled copy.
+    `version` is the version of that folder. `reason` is why GitHub was not used although it was asked (a log line; the bundled copy is
+    used then); None when GitHub simply had nothing newer."""
+    folder: Path = None
+    version: str = None
+    reason: str = None
+
+
+def fetch_addon_release():
+    """The latest release of the addon repository, as a queue message: ("addon_release", data) (data is {} when no release is published
+    yet) or ("addon_release_error", text)."""
+    try:
+        data = updater.fetch_latest_release(app_info.ADDON_LATEST_API_URL)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:   # no release published yet
+            return ("addon_release", {})
+        return ("addon_release_error", str(exc))
+    except Exception as exc:  # thread boundary: any failure (offline, rate limit ...) is reported, never raised
+        return ("addon_release_error", str(exc))
+    return ("addon_release", data)
+
+
+def release_version(data):
+    """The version of a release as plain dotted text ('v0.2.6' -> '0.2.6'), or None when there is no release or its tag is not a plain
+    dotted number."""
+    parsed = app_info.parse_version(str((data or {}).get("tag_name", "")))
+    return ".".join(str(number) for number in parsed) if parsed else None
+
+
+def wants_download(latest, installed, bundled):
+    """True only when GitHub has a strictly newer addon than the bundled copy AND than the installed one (None = not installed). Equal, older or
+    anything that is not a plain dotted number is False: the bundled copy is used then, and no network is needed to install it."""
+    return bool(latest) and app_info.is_newer(latest, bundled) and (installed is None or app_info.is_newer(latest, installed))
+
+
+def prepare_addon_source(root, variant):
+    """Decides where the install button takes the addon of `variant` from, in a worker thread. Asks GitHub for the newest addon release and
+    downloads it only when wants_download says so; the ZIP is checked (updater.prepare_addon: https, checksum, every entry) and its .toc must
+    carry the version of the release tag. Never raises and never hands out anything unchecked: a failure is an AddonSource with a reason and no folder."""
+    try:
+        kind, data = fetch_addon_release()
+        if kind == "addon_release_error":
+            return AddonSource(reason=data)
+        if not data:
+            return AddonSource()
+        latest = release_version(data)
+        if latest is None:
+            return AddonSource(reason=t("err_addon_tag", tag=str(data.get("tag_name", ""))))
+        bundled = wow_install.toc_version(paths.addon_src() / "StatTracker.toc")
+        installed = wow_install.toc_version(wow_install.addon_dir(root, variant) / "StatTracker.toc")
+        if not wants_download(latest, installed, bundled):
+            return AddonSource()
+        zip_url = updater.resolve_release_asset(data, app_info.ADDON_ZIP_ASSET_NAME)
+        checksum_url = updater.resolve_release_asset(data, app_info.ADDON_ZIP_CHECKSUM_ASSET_NAME)
+        if not zip_url:
+            return AddonSource(reason=t("update_no_asset", asset=app_info.ADDON_ZIP_ASSET_NAME))
+        folder = updater.prepare_addon(paths.base_dir(), zip_url, checksum_url)
+        found = wow_install.toc_version(folder / "StatTracker.toc")
+        if app_info.parse_version(found) != app_info.parse_version(latest):
+            updater.clear_addon_pending(paths.base_dir())
+            return AddonSource(reason=t("err_addon_version_mismatch", tag=latest, found=found or "?"))
+        return AddonSource(folder=folder, version=latest)
+    except Exception as exc:  # thread boundary: a worker that dies silently would leave the window busy
+        with contextlib.suppress(Exception):
+            updater.clear_addon_pending(paths.base_dir())
+        return AddonSource(reason=str(exc) if isinstance(exc, (RuntimeError, OSError)) else f"{type(exc).__name__}: {exc}")

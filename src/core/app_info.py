@@ -23,6 +23,13 @@ SITE_URL = f"https://{REPO_OWNER.lower()}.github.io/{REPO_NAME}/"   # landing pa
 LATEST_API_URL = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest"
 CURSEFORGE_URL = "https://www.curseforge.com/wow/addons/stattracker"   # the project page of the addon; only shown and opened on a click, never requested by the program
 
+# The second repository, only for releases of the addon ZIP (compiler/addon_zip.py and compiler/addon-repo/ build and publish them): the update
+# check of the app keeps asking REPO_NAME, so its "latest release" is never touched. The asset names are the ones addon_zip.py writes.
+ADDON_REPO_NAME = "StatTracker-Addon"
+ADDON_LATEST_API_URL = f"https://api.github.com/repos/{REPO_OWNER}/{ADDON_REPO_NAME}/releases/latest"
+ADDON_ZIP_ASSET_NAME = f"{APP_NAME}-addon.zip"
+ADDON_ZIP_CHECKSUM_ASSET_NAME = ADDON_ZIP_ASSET_NAME + ".sha256"
+
 COPYRIGHT = "© 2026 Wewoc"
 LICENSE_NAME = "GNU GPL v3"
 

@@ -190,6 +190,7 @@ class MainWindow(QMainWindow):
         self._log_lines = []             # [(line, tag)]: the log keeps its lines when the language changes
         self._texts = []                 # (widget, method, key): the texts that follow a language switch
         self._update_open = False        # update dialog open or update under way: no second dialog or download
+        self._addon_latest = None        # the newest addon version at GitHub as the last check found it (None: not known); the status line shows "(new: ...)"
         self._busy = False               # a slow action runs: the action buttons are off
         self._refreshing = False         # a drop-down is being filled: its change signals are not user choices
         self.page_views = {}             # {game version: PageTab}: one page in the Page tab for every enabled game version
@@ -1432,7 +1433,7 @@ class MainWindow(QMainWindow):
             shown = forced or self.cmb_var.currentText()
             text = t("status_variant_disabled", variant=shown) if shown else t("status_invalid_root")
         else:
-            text = "  |  ".join(actions.status_parts(root, self._read_variants(root), self.cmb_acc.currentText(), variant))
+            text = "  |  ".join(actions.status_parts(root, self._read_variants(root), self.cmb_acc.currentText(), variant, addon_latest=self._addon_latest))
         self.lbl_status.setText(text)
         self.lbl_status.setToolTip(text)
 
@@ -1511,18 +1512,36 @@ class MainWindow(QMainWindow):
         root, variant = self.need_root()
         if not root:
             return
+        if self.cfg["check_updates"] and app_info.REPO_CONFIRMED:
+            # GitHub first, in a worker (network): the newest checked release when it is newer than the bundled copy and the installed addon;
+            # the bundled copy is the fallback. With the update check off (or an unconfirmed repository) no request is sent at all.
+            self.run_in_thread(lambda: actions.prepare_addon_source(root, variant),
+                               lambda source: self._install_addon(root, variant, source), t("status_busy_addon"))
+            return
+        self._install_addon(root, variant, actions.AddonSource())
+
+    def _install_addon(self, root, variant, source):
+        """Installs the addon of `variant` from `source` (actions.AddonSource): the unpacked GitHub release, or the bundled copy when it has no
+        folder. The unpacked folder is removed afterwards, also after an error."""
+        if source.reason:
+            self.write(t("log_addon_fallback", error=source.reason), "err")
         try:
-            res = wow_install.install_addon(root, variant)
+            res = wow_install.install_addon(root, variant, addon_src=source.folder)
         except (RuntimeError, OSError) as e:
             self.write(t("err_install_failed", error=e), "err")
             dialogs.error(self, t("err_install_failed", error=e))
             return
+        finally:
+            if source.folder:
+                updater.clear_addon_pending(paths.base_dir())
         self.save()
         if res.kept:
             self.write(t("log_install_kept", installed=res.installed_version, bundled=res.bundled_version, dest=res.dest))
             self.write(t("log_install_curseforge", url=app_info.CURSEFORGE_URL), link=app_info.CURSEFORGE_URL)
             self.update_status()
             return
+        if source.folder:
+            self.write(t("log_addon_from_github", version=source.version), "ok")
         self.write(t("log_install_ok", dest=res.dest), "ok")
         if res.number is not None:
             self.write(t("log_interface_set", number=res.number, version=res.version, product=res.product), "ok")
@@ -1750,13 +1769,20 @@ class MainWindow(QMainWindow):
         def worker():
             message = (*actions.fetch_release(), manual)
             self.dispatch.emit(lambda: self.on_message(message))
+            addon_message = actions.fetch_addon_release()          # the newest addon at GitHub: only the status line learns it
+            self.dispatch.emit(lambda: self.on_message(addon_message))
         threading.Thread(target=worker, daemon=True).start()
 
     def on_message(self, message):
         """The result of an update worker: ("release", data, manual), ("update_error", text, manual),
-        ("update_failed", text) or ("apply", payload)."""
+        ("update_failed", text), ("apply", payload), ("addon_release", data) or ("addon_release_error", text)."""
         kind = message[0]
-        if kind == "release":
+        if kind == "addon_release":
+            self._addon_latest = actions.release_version(message[1])
+            self.update_status()
+        elif kind == "addon_release_error":
+            pass                          # silent, also when asked for: offline use is normal, and the version that was known stays
+        elif kind == "release":
             self._on_release(message[1], message[2])
         elif kind == "update_error":
             if message[2]:                    # silent at start (offline use is normal), loud when asked for

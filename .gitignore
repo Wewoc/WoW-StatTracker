@@ -30,6 +30,7 @@ crash.log
 
 # Update leftovers next to a built exe
 _update_pending/
+_addon_pending/
 _update_backup/
 _update_helper.lock
 _update_success.flag

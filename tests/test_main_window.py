@@ -58,6 +58,7 @@ def window(env, qtbot):
     w.retranslate()
     w.clear_log()
     w._update_open = False
+    w._addon_latest = None
     w.ed_wow.setText(str(env.wow))
     wow_install.uninstall_addon(env.wow, "_retail_")
     page = wow_install.out_files("_retail_")[1]
@@ -226,6 +227,119 @@ def test_the_status_shows_a_wrong_interface_number_until_reinstalled(window, env
     assert "interface number does not match the game (installed 120000, game 120105)" in window.status_text()
     window.on_install()
     assert "Addon: version" in window.status_text()
+
+
+# ---------------------------------------------------- the addon from GitHub (R2b, step B2): the answers of GitHub are made up here
+def _github_folder(version="99.0.0"):
+    """What actions.prepare_addon_source hands out: a copy of the bundled addon with another version in _addon_pending/StatTracker."""
+    folder = paths.base_dir() / "_addon_pending" / "StatTracker"
+    shutil.rmtree(folder.parent, ignore_errors=True)
+    shutil.copytree(paths.addon_src(), folder)
+    toc = folder / "StatTracker.toc"
+    bundled = wow_install.toc_version(toc)
+    toc.write_text(toc.read_text(encoding="utf-8").replace(f"## Version: {bundled}", f"## Version: {version}"), encoding="utf-8")
+    return folder
+
+
+def _installed_toc(env):
+    return wow_install.addon_dir(env.wow, "_retail_") / "StatTracker.toc"
+
+
+@pytest.fixture
+def online(window, monkeypatch):
+    """The update check is on and the repository confirmed: the install button asks GitHub."""
+    window.cfg["check_updates"] = True
+    monkeypatch.setattr(app_info, "REPO_CONFIRMED", True)
+    return window
+
+
+def test_install_takes_the_checked_github_release_and_removes_the_unpacked_folder(online, env, qtbot, monkeypatch):
+    asked = []
+    monkeypatch.setattr(actions, "prepare_addon_source",
+                        lambda root, variant: asked.append((Path(root), variant)) or actions.AddonSource(folder=_github_folder(), version="99.0.0"))
+    online.clear_log()
+    online.on_install()
+    assert online._busy and not any(b.isEnabled() for b in online.action_buttons)         # the network part runs in a worker, the buttons are off
+    qtbot.waitUntil(lambda: not online._busy, timeout=5000)
+    assert asked == [(env.wow, "_retail_")]
+    assert wow_install.toc_version(_installed_toc(env)) == "99.0.0"
+    text = online.log.toPlainText()
+    assert "Addon 99.0.0 downloaded from GitHub and verified (checksum matches)." in text
+    assert text.index("downloaded from GitHub") < text.index("Addon copied")
+    assert not (env.base / "_addon_pending").exists()
+    assert "Addon: version 99.0.0" in online.status_text()
+
+
+def test_a_failed_github_check_installs_the_bundled_copy_and_says_why(online, env, qtbot, monkeypatch):
+    monkeypatch.setattr(actions, "prepare_addon_source", lambda root, variant: actions.AddonSource(reason="offline"))
+    online.clear_log()
+    online.on_install()
+    qtbot.waitUntil(lambda: not online._busy, timeout=5000)
+    text = online.log.toPlainText()
+    assert "Addon not taken from GitHub (offline) - using the bundled copy." in text
+    assert "Addon copied" in text and "downloaded from GitHub" not in text
+    assert wow_install.toc_version(_installed_toc(env)) == wow_install.toc_version(paths.addon_src() / "StatTracker.toc")
+
+
+def test_a_failed_github_check_still_leaves_a_newer_installed_addon_alone(online, env, qtbot, monkeypatch):
+    online.cfg["check_updates"] = False
+    online.on_install()                                                                    # the bundled copy first (no network)
+    toc = _installed_toc(env)
+    bundled = wow_install.toc_version(toc)
+    toc.write_text(toc.read_text(encoding="utf-8").replace(f"## Version: {bundled}", "## Version: 99.0.0"), encoding="utf-8")
+    online.cfg["check_updates"] = True
+    monkeypatch.setattr(actions, "prepare_addon_source", lambda root, variant: actions.AddonSource(reason="offline"))
+    online.clear_log()
+    online.on_install()
+    qtbot.waitUntil(lambda: not online._busy, timeout=5000)
+    text = online.log.toPlainText()
+    assert "Addon not taken from GitHub (offline)" in text and "Addon left as it is: the installed version 99.0.0" in text
+    assert wow_install.toc_version(toc) == "99.0.0"
+
+
+@pytest.mark.parametrize("check, confirmed", [(False, True), (True, False)], ids=["update check off", "repository unconfirmed"])
+def test_install_asks_nobody_when_the_update_check_is_off_or_the_repository_unconfirmed(window, env, monkeypatch, check, confirmed):
+    window.cfg["check_updates"] = check
+    monkeypatch.setattr(app_info, "REPO_CONFIRMED", confirmed)
+    monkeypatch.setattr(actions, "prepare_addon_source", lambda *a: pytest.fail("GitHub was asked"))
+    window.on_install()
+    assert not window._busy and wow_install.addon_dir(env.wow, "_retail_").is_dir()        # the bundled copy, at once, in the GUI thread
+
+
+def test_the_unpacked_folder_is_removed_when_the_installation_fails(online, env, qtbot, monkeypatch):
+    shown = []
+    monkeypatch.setattr(dialogs, "error", lambda parent, text: shown.append(text))
+    monkeypatch.setattr(actions, "prepare_addon_source", lambda root, variant: actions.AddonSource(folder=_github_folder(), version="99.0.0"))
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(wow_install, "install_addon", broken)
+    online.on_install()
+    qtbot.waitUntil(lambda: not online._busy, timeout=5000)
+    assert shown and "disk full" in shown[0] and "Installation failed: disk full" in online.log.toPlainText()
+    assert not (env.base / "_addon_pending").exists()
+
+
+def test_the_check_shows_a_newer_addon_at_github_in_the_status_line(window, qtbot, monkeypatch):
+    window.on_install()                                                                    # an addon in order is installed (no network, the check is off)
+    monkeypatch.setattr(app_info, "REPO_CONFIRMED", True)
+    monkeypatch.setattr(actions, "fetch_release", lambda: ("release", {"tag_name": "v0.0.1"}))
+    monkeypatch.setattr(actions, "fetch_addon_release", lambda: ("addon_release", {"tag_name": "v99.0.0"}))
+    window.check_updates(manual=False)
+    qtbot.waitUntil(lambda: "(new: 99.0.0) - update the addon" in window.status_text(), timeout=5000)
+    window._addon_latest = None
+    window.update_status()
+    assert "(new:" not in window.status_text()
+
+
+def test_a_failed_addon_check_is_silent_and_keeps_the_version_that_was_known(window, monkeypatch):
+    monkeypatch.setattr(dialogs, "error", lambda parent, text: pytest.fail("no dialog for the addon check"))
+    window._addon_latest = "1.0.0"
+    window.clear_log()
+    window.on_message(("addon_release_error", "offline"))
+    assert window._addon_latest == "1.0.0" and window.log.toPlainText() == ""
+    window.on_message(("addon_release", {}))                                              # no release published: nothing newer is known
+    assert window._addon_latest is None
 
 
 def test_the_language_switch_keeps_the_log_and_changes_every_text(window):
@@ -781,10 +895,12 @@ def test_the_update_check_is_passive_while_the_repository_is_unconfirmed(window,
 def test_a_check_runs_in_a_thread_and_the_result_comes_back_to_the_window(window, qtbot, monkeypatch):
     monkeypatch.setattr(app_info, "REPO_CONFIRMED", True)
     monkeypatch.setattr(actions, "fetch_release", lambda: ("release", {"tag_name": "v0.0.1"}))
+    monkeypatch.setattr(actions, "fetch_addon_release", lambda: ("addon_release", {"tag_name": "v0.0.2"}))      # the check asks for the addon too: no real request
     shown = []
     monkeypatch.setattr(dialogs, "info", lambda parent, text: shown.append(text))
     window.check_updates(manual=True)
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
+    qtbot.waitUntil(lambda: window._addon_latest == "0.0.2", timeout=5000)                    # the worker is through before the patches are undone
     assert "up to date" in shown[0] or app_info.APP_VERSION in shown[0]
 
 

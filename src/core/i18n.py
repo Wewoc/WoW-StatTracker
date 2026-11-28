@@ -62,6 +62,10 @@ _STRINGS = {
         "de": "Addon: Interface-Nummer passt nicht zum Spiel (installiert {installed}, Spiel {expected}) - Addon aktualisieren",
         "en": "Addon: interface number does not match the game (installed {installed}, game {expected}) - update the addon",
     },
+    "status_addon_new": {
+        "de": "Addon: Version {installed} (neu: {latest}) - Addon aktualisieren",
+        "en": "Addon: version {installed} (new: {latest}) - update the addon",
+    },
     "status_addon_unknown": {"de": "Addon: installiert", "en": "Addon: installed"},
 
     # ------------------------------------------------------- messages / dialogs
@@ -103,6 +107,14 @@ _STRINGS = {
     "log_install_kept": {
         "de": "Addon nicht überschrieben: installiert ist Version {installed}, neuer als die mitgelieferte {bundled} ({dest}).",
         "en": "Addon left as it is: the installed version {installed} is newer than the bundled {bundled} ({dest}).",
+    },
+    "log_addon_from_github": {
+        "de": "Addon {version} von GitHub geladen und geprüft (Prüfsumme stimmt).",
+        "en": "Addon {version} downloaded from GitHub and verified (checksum matches).",
+    },
+    "log_addon_fallback": {
+        "de": "Addon nicht von GitHub genommen ({error}) - die mitgelieferte Kopie wird benutzt.",
+        "en": "Addon not taken from GitHub ({error}) - using the bundled copy.",
     },
     "log_interface_set": {
         "de": "Interface-Nummer {number} gesetzt (Version {version}, Produkt {product}).",
@@ -328,6 +340,7 @@ _STRINGS = {
     "status_busy_parse": {"de": "Daten werden eingelesen ...", "en": "Reading data ..."},
     "status_busy_export": {"de": "Excel-Datei wird erstellt ...", "en": "Making the Excel file ..."},
     "status_busy_update": {"de": "Update wird geladen ...", "en": "Downloading the update ..."},
+    "status_busy_addon": {"de": "Addon wird bei GitHub gesucht und geprüft ...", "en": "Looking for the addon at GitHub and checking it ..."},
     "about_title": {"de": "Über StatTracker", "en": "About StatTracker"},
     "about_desc": {
         "de": "Liest die Spielstatistiken deiner WoW-Charaktere über ein kleines Addon aus, "
@@ -394,6 +407,38 @@ _STRINGS = {
         "en": "The update package is incomplete (missing: {missing}) - nothing applied.",
     },
     "err_bad_url": {"de": "Unzulässige Download-Adresse: {url}", "en": "Refused download address: {url}"},
+    "err_addon_unsafe_entry": {
+        "de": "Das Addon-Paket enthält einen unzulässigen Eintrag ({name}) - nichts installiert.",
+        "en": "The addon package contains a refused entry ({name}) - nothing installed.",
+    },
+    "err_addon_layout": {
+        "de": "Das Addon-Paket hat nicht den erwarteten Aufbau (ein Ordner StatTracker mit StatTracker.toc und StatTracker.lua) - nichts installiert.",
+        "en": "The addon package does not have the expected layout (one folder StatTracker with StatTracker.toc and StatTracker.lua) - nothing installed.",
+    },
+    "err_addon_missing_file": {
+        "de": "Das Addon-Paket ist unvollständig (in der .toc genannt, aber nicht enthalten: {name}) - nichts installiert.",
+        "en": "The addon package is incomplete (named in the .toc but not contained: {name}) - nothing installed.",
+    },
+    "err_addon_too_big": {
+        "de": "Das Addon-Paket ist größer als erlaubt ({limit}) - nichts installiert.",
+        "en": "The addon package is larger than allowed ({limit}) - nothing installed.",
+    },
+    "err_addon_too_many": {
+        "de": "Das Addon-Paket enthält mehr als {limit} Dateien - nichts installiert.",
+        "en": "The addon package contains more than {limit} files - nothing installed.",
+    },
+    "err_addon_failed": {
+        "de": "Das Addon-Paket konnte nicht vorbereitet werden: {error}",
+        "en": "The addon package could not be prepared: {error}",
+    },
+    "err_addon_tag": {
+        "de": "Der Tag des neuesten Addon-Releases ist keine Version: {tag}",
+        "en": "The tag of the latest addon release is not a version: {tag}",
+    },
+    "err_addon_version_mismatch": {
+        "de": "Die Addon-Version im Paket ({found}) passt nicht zum Release-Tag ({tag}) - nichts installiert.",
+        "en": "The addon version in the package ({found}) does not match the release tag ({tag}) - nothing installed.",
+    },
 
     # ------------------------------------------------------------------ parser
     "played_total": {"de": "Gesamte Spielzeit", "en": "Total time played"},

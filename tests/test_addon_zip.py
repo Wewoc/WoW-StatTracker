@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from core import app_info
+from core import updater
+
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("addon_zip", ROOT / "compiler" / "addon_zip.py")
 addon_zip = importlib.util.module_from_spec(spec)
@@ -35,6 +38,24 @@ def test_the_four_files_are_written_for_the_current_version(tmp_path, tag):
     assert sorted(p.name for p in out.iterdir()) == sorted(
         ["StatTracker-addon.zip", "StatTracker-addon.zip.sha256", "release-notes.md", "release-name.txt"])
     assert (out / "release-name.txt").read_text(encoding="utf-8") == f"Addon {repo_version()}\n"
+
+
+def test_the_asset_names_are_the_ones_the_app_looks_for():
+    assert addon_zip.ZIP_NAME == app_info.ADDON_ZIP_ASSET_NAME
+    assert addon_zip.CHECKSUM_NAME == app_info.ADDON_ZIP_CHECKSUM_ASSET_NAME
+
+
+def test_the_updater_accepts_the_zip_this_script_builds(tmp_path, tag, monkeypatch):
+    """The real release layout (no folder entries, mode 644, Unix entries) passes the archive check of the app, and the files come out as they went in."""
+    monkeypatch.setattr(updater, "ALLOWED_SCHEMES", ("https", "file"))
+    out, base = tmp_path / "out", tmp_path / "app"
+    base.mkdir()
+    addon_zip.build(ROOT, out, tag)
+    folder = updater.prepare_addon(base, (out / "StatTracker-addon.zip").as_uri(), (out / "StatTracker-addon.zip.sha256").as_uri())
+    expected = {p.relative_to(SRC).as_posix(): p.read_bytes() for p in SRC.rglob("*")
+                if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
+    found = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    assert found == expected
 
 
 def test_the_zip_holds_the_folder_with_the_files_of_the_addon_exactly_as_they_are(tmp_path, tag):

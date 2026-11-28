@@ -52,6 +52,14 @@ def test_the_curseforge_page_of_the_addon_is_one_https_address():
     assert app_info.CURSEFORGE_URL == "https://www.curseforge.com/wow/addons/stattracker"
 
 
+def test_the_addon_repository_is_named_in_one_place():
+    assert app_info.ADDON_REPO_NAME == "StatTracker-Addon"
+    assert app_info.ADDON_LATEST_API_URL == f"https://api.github.com/repos/{app_info.REPO_OWNER}/StatTracker-Addon/releases/latest"
+    assert app_info.ADDON_LATEST_API_URL != app_info.LATEST_API_URL          # the "latest release" of the app is never the addon's
+    assert app_info.ADDON_ZIP_ASSET_NAME == "StatTracker-addon.zip"
+    assert app_info.ADDON_ZIP_CHECKSUM_ASSET_NAME == "StatTracker-addon.zip.sha256"
+
+
 def test_site_url_is_the_published_landing_page():
     assert app_info.SITE_URL == "https://wewoc.github.io/WoW-StatTracker/"
     assert app_info.SITE_URL.startswith("https://") and app_info.SITE_URL.endswith("/")
