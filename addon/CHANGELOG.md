@@ -3,6 +3,12 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.3.0
+
+- New: the addon **records every play session** of a character in a third saved variable, `StatTrackerSessions`: when the session started and ended, how long the character was flagged AFK, the played time (an estimate, marked so), the gold and the five live statistics (creatures killed, killing blows, deaths, quests completed, gold received) at the start and at the end. The game is read while you play (about 20 seconds after the login, then every minute and shortly after money, kills and quests) and the values go into the record at once; the logout only closes it, because the game gives wrong values at that moment (the money reads 0). A `/reload` goes on with the same session. Time on the character selection screen is not part of a session, and sessions shorter than a minute are not recorded. The last 200 sessions are kept. A value the game does not give is left out of the record, never written as 0; the values are those of the last reading (field `sampled`)
+- Note: the record needs a clean logout or `/reload`: nothing is written when the game crashes or is killed, and with two game clients running at the same time the one that ends last replaces the list. The AFK time is the game's own AFK flag (`/afk` or after some idle minutes); someone idle without the flag counts as active. No scan is made at the logout
+- Note: the scan data (`StatTrackerDB`, data contract 5) and the window settings (`StatTrackerUI`) are unchanged; the program ignores the new variable until a later version reads it
+
 ## 0.2.5
 
 - New: the live window can be **locked in place**: `/statlive lock` keeps it from being dragged by mistake (the corner at the bottom right still changes the width), `/statlive unlock` releases it. The lock is kept over a `/reload`
