@@ -1,0 +1,341 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 Wewoc (github.com/wewoc)
+-- StatTrackerSessions.lua (Retail and WoW Forever)
+-- One record per play session of a character. The file keeps its own SavedVariable StatTrackerSessions; it never writes StatTrackerDB
+-- (the scan) and never writes StatTrackerUI (it only reads the session that StatTrackerLive.lua keeps there). No scan is made: the five
+-- statistics, the money and the played time are read by id through ns.Live.Values, like the live window does it.
+--
+-- StatTrackerSessions (account-wide, in the same file as StatTrackerDB):
+--   version  = 1
+--   sessions = { record, ... }                  oldest first, at most MAX_SESSIONS (200): the oldest ones are dropped
+-- record =
+--   key = "Name-Realm", start = epoch, stop = epoch,       the session of one login; wall clock, without the character selection screen
+--   afk = seconds flagged AFK (nil: the client cannot tell, never 0 then),
+--   sampled = epoch of the last reading of the game: the values below are the ones of that moment (not of the logout),
+--   playedTotal = seconds, playedEstimate = true|false,    played time of the character at `sampled` (an estimate between the game's answers)
+--   money = { start = copper, stop = copper },             absolute values, the change is stop - start (the program calculates it)
+--   stats = { [107] = { start, stop }, [1487] = ..., [60] = ..., [98] = ..., [328] = ... }   the five live statistics, absolute values
+-- A value that is not known is missing from the record, never 0. Only finite numbers are saved (the program reads this file and stops
+-- on anything else, e.g. inf or nan).
+--
+-- Rules:
+--   * NOTHING IS READ FROM THE GAME AT THE LOGOUT: seen in the game, GetMoney answers 0 there (the character is already taken apart).
+--     The values are read while the game runs: SAMPLE_FIRST seconds after a login or reload, then every SAMPLE_EVERY seconds, and
+--     EVENT_DELAY seconds after a change of money, a kill or a turned-in quest. Every reading goes into the record of the session at once
+--     (the table is saved at /reload and at the logout); the logout only closes the record (stop, AFK) and keeps the last values;
+--   * the session is the one of StatTrackerUI.session (key and start): a login starts it, a /reload goes on with it, so the record of an
+--     open session is replaced at every reading and at the logout (same key and start);
+--   * a new record is only written for a session of at least MIN_SECONDS; a record that exists is always updated;
+--   * a value that a reading does not give stays what the record already had; a start value stays the first one that was known;
+--   * the record is built completely first and put into the list last;
+--   * start values are taken from the session as they are before the live file may fill missing ones (first 90 seconds);
+--   * every API is checked before it is used, every handler runs in pcall (an error at the logout would be invisible and must not stop anything).
+-- Limits: nothing is written when the game crashes or is killed (the file is only written at /reload and at a clean logout); the changes
+-- of the last SAMPLE_EVERY seconds before the logout may be missing (the values are those of `sampled`); the AFK seconds of the first
+-- MIN_SECONDS of a session are lost at a /reload (there is no record yet); with two game clients running at the same time the one that
+-- ends last replaces the whole list. UnitIsAFK is the game's own flag (set by /afk or after some idle minutes): who idles without the flag
+-- counts as active.
+
+local ADDON, ns = ...
+if type(ns) ~= "table" then ns = {} end
+local Sessions = {}
+ns.Sessions = Sessions
+
+local VERSION = 1
+local MAX_SESSIONS = 200
+local MIN_SECONDS = 60
+local SAMPLE_FIRST = 20                         -- seconds after a login or reload until the first reading (the statistics of a login arrive late)
+local SAMPLE_EVERY = 60                         -- seconds between two readings
+local EVENT_DELAY = 2                           -- seconds after a change of money, a kill or a turned-in quest until the reading
+local STAT_IDS = { 107, 1487, 60, 98, 328 }
+
+local function Have(fn) return type(fn) == "function" end
+local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
+local function First(a, b) if Finite(a) then return a end return b end
+local function Now() return time() end
+
+local function After(delay, fn)                 -- true when the timer was set
+    if type(C_Timer) == "table" and Have(C_Timer.After) then
+        C_Timer.After(delay, fn)
+        return true
+    end
+    return false
+end
+
+local function NonFinite(v, depth)
+    if type(v) == "number" then return not Finite(v) end
+    if type(v) == "table" then
+        if (depth or 0) > 6 then return true end
+        for _, x in pairs(v) do
+            if NonFinite(x, (depth or 0) + 1) then return true end
+        end
+    end
+    return false
+end
+
+local ready = false                             -- the saved variable is set up and not written by a newer addon
+local frozen = false
+local bound = nil                               -- { key, start, afk = seconds, since = epoch or nil }: the session the AFK time is counted for
+local afkTracked = false                        -- UnitIsAFK exists and the flag event could be registered
+local latest = nil                              -- the newest reading { key, start, time, money, stats, playedTotal, playedEstimate }
+local looping = false                           -- the timer for the regular readings runs
+local pendingSample = false                     -- a reading after an event is already waiting
+
+-- ---------------------------------------------------------------------------------------------------- saved data
+
+local function Usable(record)                   -- a record that is there is a table with a key and a finite start and stop; anything else is dropped
+    return type(record) == "table" and type(record.key) == "string" and Finite(record.start) and Finite(record.stop)
+        and record.stop >= record.start and not NonFinite(record)
+end
+
+local function InitSaved()
+    if type(StatTrackerSessions) ~= "table" then StatTrackerSessions = {} end
+    local db = StatTrackerSessions
+    if type(db.version) == "number" and db.version > VERSION then
+        frozen = true                           -- written by a newer addon: read nothing into it, change nothing
+        return
+    end
+    db.version = VERSION
+    local clean = {}
+    if type(db.sessions) == "table" then
+        for _, record in ipairs(db.sessions) do
+            if Usable(record) then clean[#clean + 1] = record end
+        end
+    end
+    while #clean > MAX_SESSIONS do table.remove(clean, 1) end
+    db.sessions = clean
+    ready = true
+end
+
+local function Find(key, start)                 -- the record of this session (newest first search), and its place
+    local list = StatTrackerSessions.sessions
+    for i = #list, 1, -1 do
+        local record = list[i]
+        if record.key == key and record.start == start then return record, i end
+    end
+    return nil, nil
+end
+
+-- ---------------------------------------------------------------------------------------------------- the session and AFK
+
+local function CurrentSession()                 -- StatTrackerUI.session of the logged-in character (only read), or nil
+    local live = ns.Live
+    if type(live) ~= "table" or live.frozen or not Have(live.CharKey) then return nil end
+    local ui = StatTrackerUI
+    local s = type(ui) == "table" and ui.session or nil
+    if type(s) ~= "table" or type(s.key) ~= "string" or not Finite(s.start) or s.key ~= live.CharKey() then return nil end
+    return s
+end
+
+local function IsAfk()                          -- true or false (the game may answer 1 or nil)
+    local ok, flagged = pcall(UnitIsAFK, "player")
+    return ok and flagged and true or false
+end
+
+-- Binds the AFK counter to the current session. Called at every use and compares with StatTrackerUI.session each time, so it does not
+-- matter whether this file's frame or the live file's frame gets an event first.
+local function Bind()
+    local s = CurrentSession()
+    if not s then
+        bound = nil
+        return nil, nil
+    end
+    if bound and bound.key == s.key and bound.start == s.start then return bound, s end
+    local afk = nil
+    if afkTracked then
+        local record = Find(s.key, s.start)
+        afk = (record and Finite(record.afk)) and record.afk or 0       -- a /reload goes on with the seconds already counted
+    end
+    bound = { key = s.key, start = s.start, afk = afk, since = nil }
+    if afkTracked and IsAfk() then bound.since = Now() end
+    return bound, s
+end
+
+local function OnFlags(unit)
+    if unit ~= nil and unit ~= "player" then return end
+    local b = Bind()
+    if not b or not afkTracked then return end
+    local afk = IsAfk()
+    if afk and not b.since then
+        b.since = Now()
+    elseif not afk and b.since then
+        b.afk = b.afk + math.max(0, Now() - b.since)
+        b.since = nil
+    end
+end
+
+-- ---------------------------------------------------------------------------------------------------- the record
+
+local function Pair(start, stop)                -- { start, stop } with what is known, or nil
+    if not Finite(start) and not Finite(stop) then return nil end
+    local pair = {}
+    if Finite(start) then pair.start = start end
+    if Finite(stop) then pair.stop = stop end
+    return pair
+end
+
+local function StartValues(s)                   -- the start values of the session as they are now (a copy)
+    local stats, money = {}, nil
+    if type(s.stats) == "table" then
+        for _, id in ipairs(STAT_IDS) do
+            if Finite(s.stats[id]) then stats[id] = s.stats[id] end
+        end
+    end
+    if Finite(s.money) then money = s.money end
+    return stats, money
+end
+
+local function TakeSample(s, values)            -- what a reading of ns.Live.Values() gave, as plain numbers
+    local sample = { key = s.key, start = s.start, time = Now(), stats = {} }
+    if type(values) ~= "table" then return sample end
+    if type(values.gold) == "table" and Finite(values.gold.now) then sample.money = values.gold.now end
+    if type(values.stats) == "table" then
+        for _, entry in ipairs(values.stats) do
+            if type(entry) == "table" and entry.id ~= nil and Finite(entry.number) then sample.stats[entry.id] = entry.number end
+        end
+    end
+    if type(values.played) == "table" and Finite(values.played.total) then
+        sample.playedTotal = values.played.total
+        sample.playedEstimate = values.played.estimate and true or false
+    end
+    return sample
+end
+
+-- Builds the record of the session and puts it into the list: start values from the record (the first known ones) or the session, stop
+-- values from the newest reading or what the record already has. Reads nothing from the game. true when a record was written.
+local function Store(b, s, startStats, startMoney)
+    local stop = Now()
+    if not Finite(stop) or stop < s.start then return false end
+    local old, index = Find(s.key, s.start)
+    if not old and stop - s.start < MIN_SECONDS then return false end
+    if old then startStats, startMoney = {}, nil end        -- a record that exists keeps its start values: what the live file fills in later is not a start
+    local sample = (latest and latest.key == s.key and latest.start == s.start) and latest or nil
+    local was = old or {}
+    local wasMoney = type(was.money) == "table" and was.money or {}
+    local wasStats = type(was.stats) == "table" and was.stats or {}
+
+    local record = { key = s.key, start = s.start, stop = stop }
+    if afkTracked and Finite(b.afk) then
+        local open = b.since and math.max(0, stop - b.since) or 0
+        record.afk = b.afk + open
+    end
+    local sampled = First(sample and sample.time, was.sampled)
+    if Finite(sampled) then record.sampled = sampled end
+    if sample and Finite(sample.playedTotal) then
+        record.playedTotal = sample.playedTotal
+        record.playedEstimate = sample.playedEstimate and true or false
+    elseif Finite(was.playedTotal) then
+        record.playedTotal = was.playedTotal
+        if type(was.playedEstimate) == "boolean" then record.playedEstimate = was.playedEstimate end
+    end
+    local money = Pair(First(wasMoney.start, startMoney), First(sample and sample.money, wasMoney.stop))
+    if money then record.money = money end
+    local stats = {}
+    for _, id in ipairs(STAT_IDS) do
+        local wasPair = type(wasStats[id]) == "table" and wasStats[id] or {}
+        local pair = Pair(First(wasPair.start, startStats[id]), First(sample and sample.stats[id], wasPair.stop))
+        if pair then stats[id] = pair end
+    end
+    record.stats = stats
+    if NonFinite(record) then return false end
+
+    local list = StatTrackerSessions.sessions
+    if old then
+        list[index] = record
+    else
+        list[#list + 1] = record
+        while #list > MAX_SESSIONS do table.remove(list, 1) end
+    end
+    return true
+end
+
+-- A reading of the game (never at the logout): keeps the values and puts them into the record. true when a record was written.
+function Sessions.Sample()
+    if not ready or frozen or type(StatTrackerSessions) ~= "table" then return false end
+    local live = ns.Live
+    if type(live) ~= "table" or not Have(live.Values) then return false end
+    local b, s = Bind()
+    if not b then return false end
+    local startStats, startMoney = StartValues(s)       -- before Values(): it may fill missing start values of a young session
+    latest = TakeSample(s, live.Values())
+    return Store(b, s, startStats, startMoney)
+end
+
+-- The logout (also the one of a /reload): closes the record, reads nothing from the game. true when a record was written.
+function Sessions.Finish()
+    if not ready or frozen or type(StatTrackerSessions) ~= "table" then return false end
+    local b, s = Bind()
+    if not b then return false end
+    local startStats, startMoney = StartValues(s)
+    return Store(b, s, startStats, startMoney)
+end
+
+function Sessions.List()                        -- the records (read only), or an empty table
+    if ready and type(StatTrackerSessions) == "table" then return StatTrackerSessions.sessions end
+    return {}
+end
+
+-- ---------------------------------------------------------------------------------------------------- readings
+
+local function Loop(delay)
+    After(delay, function()
+        pcall(Sessions.Sample)
+        Loop(SAMPLE_EVERY)
+    end)
+end
+
+local function StartLoop()                      -- once per start of the addon (a /reload starts it again)
+    if looping or not (type(C_Timer) == "table" and Have(C_Timer.After)) then return end
+    looping = true
+    Loop(SAMPLE_FIRST)
+end
+
+local function SampleSoon()                     -- several events within the delay are one reading
+    if pendingSample then return end
+    pendingSample = true
+    local set = After(EVENT_DELAY, function()
+        pendingSample = false
+        pcall(Sessions.Sample)
+    end)
+    if not set then
+        pendingSample = false
+        pcall(Sessions.Sample)
+    end
+end
+
+local function OnEnter()
+    Bind()
+    StartLoop()
+end
+
+-- ---------------------------------------------------------------------------------------------------- events
+
+if Have(CreateFrame) then
+    local frame = CreateFrame("Frame")
+    frame:RegisterEvent("ADDON_LOADED")
+    frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    frame:RegisterEvent("PLAYER_LOGOUT")
+    if Have(UnitIsAFK) then
+        afkTracked = (pcall(frame.RegisterEvent, frame, "PLAYER_FLAGS_CHANGED")) and true or false     -- no event, no counting: never a made-up 0
+    end
+    for _, event in ipairs({ "PLAYER_MONEY", "PARTY_KILL", "QUEST_TURNED_IN" }) do
+        pcall(frame.RegisterEvent, frame, event)           -- an event the client does not know must not stop the others
+    end
+    frame:SetScript("OnEvent", function(self, event, arg1)
+        if event == "ADDON_LOADED" then
+            if arg1 ~= ADDON then return end
+            pcall(InitSaved)
+            self:UnregisterEvent("ADDON_LOADED")
+        elseif not ready then
+            return
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            pcall(OnEnter)
+        elseif event == "PLAYER_FLAGS_CHANGED" then
+            pcall(OnFlags, arg1)
+        elseif event == "PLAYER_LOGOUT" then
+            pcall(Sessions.Finish)
+        else                                               -- PLAYER_MONEY, PARTY_KILL, QUEST_TURNED_IN
+            pcall(SampleSoon)
+        end
+    end)
+end

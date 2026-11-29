@@ -533,3 +533,58 @@ def test_a_value_the_reader_cannot_read_in_the_second_variable_stops_the_whole_i
         import_file(tmp_path, path)
     assert "StatTracker.lua" in str(exc.value)
     assert not (tmp_path / "wow_stats.db").exists() and not (tmp_path / "out.html").exists()
+
+
+# ------------------------------------------------------------------ a third variable in the file (StatTrackerSessions, addon 0.3.0)
+# The addon writes one record per play session into its own variable StatTrackerSessions. The program ignores it for now (the import of the
+# sessions comes with a later version), so it must not change the import; and as with every variable of the file an unreadable value in it
+# stops the whole import: the addon must never write inf or nan (the last test pins that).
+SESSIONS_TEXT = ('StatTrackerSessions = { ["version"] = 1, ["sessions"] = { { ["key"] = "Alice-Realm", ["start"] = 1794501092, '
+                 '["stop"] = 1794504692, ["afk"] = 230, ["playedTotal"] = 3800.5, ["playedEstimate"] = true, '
+                 '["money"] = { ["start"] = 5000, ["stop"] = 7000 }, '
+                 '["stats"] = { [107] = { ["start"] = 100, ["stop"] = 130 }, [328] = { ["stop"] = 3000 } } }, '
+                 '{ ["key"] = "Bob-Realm", ["start"] = 1794510000, ["stop"] = 1794511000, ["playedEstimate"] = false, ["stats"] = {} } } }')
+
+
+def lua_with_sessions(folder, sessions_first):
+    """The usual StatTracker.lua plus StatTrackerUI and StatTrackerSessions, the sessions before or after StatTrackerDB."""
+    path = file_lua(folder, scan_lua("2026-10-03 10:00:00"))
+    db = path.read_text(encoding="utf-8")
+    path.write_text(SESSIONS_TEXT + "\n" + db + "\n" + UI_TEXT if sessions_first else db + "\n" + UI_TEXT + "\n" + SESSIONS_TEXT, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("sessions_first", [False, True])
+def test_a_third_variable_in_the_file_does_not_change_the_import(tmp_path, sessions_first):
+    alone, three = tmp_path / "alone", tmp_path / "three"
+    alone.mkdir()
+    three.mkdir()
+    import_file(alone, file_lua(alone, scan_lua("2026-10-03 10:00:00")))
+    import_file(three, lua_with_sessions(three, sessions_first))
+    assert len(scans_in(three)) == 1
+    assert database_rows(three) == database_rows(alone)
+
+
+def test_the_reader_returns_the_session_records_as_plain_data(tmp_path):
+    parsed = LuaReader(lua_with_sessions(tmp_path, sessions_first=False).read_text(encoding="utf-8")).parse_file()
+    assert set(parsed) == {"StatTrackerDB", "StatTrackerUI", "StatTrackerSessions"}
+    sessions = parsed["StatTrackerSessions"]
+    assert sessions["version"] == 1 and len(sessions["sessions"]) == 2
+    first = sessions["sessions"][1]
+    assert first["key"] == "Alice-Realm" and first["start"] == 1794501092 and isinstance(first["start"], int)
+    assert first["playedTotal"] == 3800.5 and first["playedEstimate"] is True
+    assert first["money"] == {"start": 5000, "stop": 7000}
+    assert first["stats"] == {107: {"start": 100, "stop": 130}, 328: {"stop": 3000}}
+    assert sessions["sessions"][2]["playedEstimate"] is False and sessions["sessions"][2]["stats"] == {}
+    assert parsed["StatTrackerDB"]["chars"]["A-B"]["stats"] == {1: "5"}
+
+
+@pytest.mark.parametrize("bad", ["inf", "-inf", "nan", "-nan(ind)"])
+def test_a_value_the_reader_cannot_read_in_the_sessions_variable_stops_the_whole_import(tmp_path, bad):
+    # Pins today's behaviour like the test for StatTrackerUI: the parser gives up on the first value it cannot read, in any variable.
+    path = file_lua(tmp_path, scan_lua("2026-10-03 10:00:00"))
+    path.write_text(path.read_text(encoding="utf-8") + '\nStatTrackerSessions = { ["sessions"] = { { ["afk"] = ' + bad + ' } } }', encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        import_file(tmp_path, path)
+    assert "StatTracker.lua" in str(exc.value)
+    assert not (tmp_path / "wow_stats.db").exists() and not (tmp_path / "out.html").exists()
