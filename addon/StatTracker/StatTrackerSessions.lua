@@ -13,7 +13,11 @@
 --   afk = seconds flagged AFK (nil: the client cannot tell, never 0 then),
 --   sampled = epoch of the last reading of the game: the values below are the ones of that moment (not of the logout),
 --   playedTotal = seconds, playedEstimate = true|false,    played time of the character at `sampled` (an estimate between the game's answers)
---   money = { start = copper, stop = copper },             absolute values, the change is stop - start (the program calculates it)
+--   money = { start = copper, stop = copper,               absolute values, the change is stop - start (the program calculates it);
+--             gained = copper, spent = copper },           received / paid out in the session, both >= 0, gross per observation, from
+--                                                          StatTrackerLive.lua (Observe): gained - spent = stop - start. Both are missing
+--                                                          for a session that was not counted (never 0); `stop` is the money of the last
+--                                                          observation (an event or a reading), `sampled` is the time of the last reading
 --   stats = { [107] = { start, stop }, [1487] = ..., [60] = ..., [98] = ..., [328] = ... }   the five live statistics, absolute values
 -- A value that is not known is missing from the record, never 0. Only finite numbers are saved (the program reads this file and stops
 -- on anything else, e.g. inf or nan).
@@ -25,7 +29,8 @@
 --     (the table is saved at /reload and at the logout); the logout only closes the record (stop, AFK) and keeps the last values;
 --   * the session is the one of StatTrackerUI.session (key and start): a login starts it, a /reload goes on with it, so the record of an
 --     open session is replaced at every reading and at the logout (same key and start);
---   * a new record is only written for a session of at least MIN_SECONDS; a record that exists is always updated;
+--   * a new record is only written for a session of at least MIN_SECONDS, or earlier when gold changed in it (a short login only to
+--     collect the mail); a record that exists is always updated;
 --   * a value that a reading does not give stays what the record already had; a start value stays the first one that was known;
 --   * the record is built completely first and put into the list last;
 --   * start values are taken from the session as they are before the live file may fill missing ones (first 90 seconds);
@@ -207,7 +212,8 @@ local function Store(b, s, startStats, startMoney)
     local stop = Now()
     if not Finite(stop) or stop < s.start then return false end
     local old, index = Find(s.key, s.start)
-    if not old and stop - s.start < MIN_SECONDS then return false end
+    local flows = Finite(s.gained) and Finite(s.spent) and s.gained + s.spent > 0       -- gold changed in this session
+    if not old and stop - s.start < MIN_SECONDS and not flows then return false end
     if old then startStats, startMoney = {}, nil end        -- a record that exists keeps its start values: what the live file fills in later is not a start
     local sample = (latest and latest.key == s.key and latest.start == s.start) and latest or nil
     local was = old or {}
@@ -228,8 +234,14 @@ local function Store(b, s, startStats, startMoney)
         record.playedTotal = was.playedTotal
         if type(was.playedEstimate) == "boolean" then record.playedEstimate = was.playedEstimate end
     end
-    local money = Pair(First(wasMoney.start, startMoney), First(sample and sample.money, wasMoney.stop))
-    if money then record.money = money end
+    -- the end value is the money of the last observation (an event or a reading), which may be newer than `sampled`; the counters are the
+    -- live file's (StatTrackerUI.session, only read here): gained - spent = stop - start. A session without them has neither field.
+    local money = Pair(First(wasMoney.start, startMoney), First(s.moneyLast, First(sample and sample.money, wasMoney.stop)))
+    if money then
+        local gained, spent = First(s.gained, wasMoney.gained), First(s.spent, wasMoney.spent)
+        if Finite(gained) and Finite(spent) then money.gained, money.spent = gained, spent end
+        record.money = money
+    end
     local stats = {}
     for _, id in ipairs(STAT_IDS) do
         local wasPair = type(wasStats[id]) == "table" and wasStats[id] or {}

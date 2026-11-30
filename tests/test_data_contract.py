@@ -541,7 +541,7 @@ def test_a_value_the_reader_cannot_read_in_the_second_variable_stops_the_whole_i
 # stops the whole import: the addon must never write inf or nan (the last test pins that).
 SESSIONS_TEXT = ('StatTrackerSessions = { ["version"] = 1, ["sessions"] = { { ["key"] = "Alice-Realm", ["start"] = 1794501092, '
                  '["stop"] = 1794504692, ["afk"] = 230, ["playedTotal"] = 3800.5, ["playedEstimate"] = true, '
-                 '["money"] = { ["start"] = 5000, ["stop"] = 7000 }, '
+                 '["money"] = { ["start"] = 5000, ["stop"] = 7000, ["gained"] = 2600, ["spent"] = 600 }, '
                  '["stats"] = { [107] = { ["start"] = 100, ["stop"] = 130 }, [328] = { ["stop"] = 3000 } } }, '
                  '{ ["key"] = "Bob-Realm", ["start"] = 1794510000, ["stop"] = 1794511000, ["playedEstimate"] = false, ["stats"] = {} } } }')
 
@@ -573,7 +573,7 @@ def test_the_reader_returns_the_session_records_as_plain_data(tmp_path):
     first = sessions["sessions"][1]
     assert first["key"] == "Alice-Realm" and first["start"] == 1794501092 and isinstance(first["start"], int)
     assert first["playedTotal"] == 3800.5 and first["playedEstimate"] is True
-    assert first["money"] == {"start": 5000, "stop": 7000}
+    assert first["money"] == {"start": 5000, "stop": 7000, "gained": 2600, "spent": 600}      # addon 0.3.1: gross gold
     assert first["stats"] == {107: {"start": 100, "stop": 130}, 328: {"stop": 3000}}
     assert sessions["sessions"][2]["playedEstimate"] is False and sessions["sessions"][2]["stats"] == {}
     assert parsed["StatTrackerDB"]["chars"]["A-B"]["stats"] == {1: "5"}

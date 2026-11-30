@@ -148,7 +148,13 @@ function Live.WindowLines(v)
         end
     end
     if Live.RowShown("gold") then
-        if v.gold and v.gold.delta ~= nil then add(Tr("Session-Gold", "Session gold"), Signed(v.gold.delta, true), "LIVE")
+        if v.gold and v.gold.delta ~= nil then
+            local tip
+            if v.gold.gained ~= nil and v.gold.spent ~= nil then
+                tip = Tr("Eingenommen: ", "Received: ") .. Amount(v.gold.gained, true) .. "\n"
+                      .. Tr("Ausgegeben: ", "Spent: ") .. Amount(v.gold.spent, true)
+            end
+            add(Tr("Session-Gold", "Session gold"), Signed(v.gold.delta, true), "LIVE", tip)
         else add(Tr("Session-Gold", "Session gold"), none, "UNKNOWN") end
     end
     if Live.RowShown("played") then

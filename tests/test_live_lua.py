@@ -853,7 +853,7 @@ def test_the_colours_are_off_by_default_and_then_nothing_changes():
     lua = tint_start({107: "16000", 60: "9"}, colored=False)
     assert lua.eval("NS.Live.IsColored()") is False and lua.eval("type(StatTrackerUI.settings.colored)") == "nil"
     for line in window_lines(lua):
-        assert line.tone is None and not str(line.value).endswith((" ^", " v")) and "\n" not in str(line.tip or "")
+        assert line.tone is None and not str(line.value).endswith((" ^", " v")) and "average" not in str(line.tip or "")   # no colour line (the gold row has its own two-line tip)
     assert by_label(lua)["Stat 107"].value == "16000 (+11000)"
 
 

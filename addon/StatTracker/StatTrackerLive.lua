@@ -17,11 +17,16 @@
 --   session  = { key = "Name-Realm", start = time(),  the current session of the logged-in character:
 --                money = copper at the start,         a new login starts a new session, /reload goes on with it
 --                stats = { [statID] = number },       the values at the start (filled in the first 90 seconds, see FillBaseline)
---                played = { total, epoch } }          the last answer about the played time: seconds, and time() of the answer
+--                played = { total, epoch },           the last answer about the played time: seconds, and time() of the answer
+--                moneyLast = copper at the last observation,
+--                gained, spent = copper received / paid out since the start (both >= 0, missing until the first observation),
+--                                gross per observation, see Observe: gained - spent = moneyLast - money }
 --
 -- Rules (measured on Retail and on WoW Forever):
 --   * statistics are read by id only and never enumerated (walking the categories costs seconds on Retail);
 --   * a value that is missing or "--" is UNKNOWN, never 0;
+--   * the only thing read without the window is GetMoney at a money event (CountMoney: one API call, no scan, no statistic): the gross
+--     gold of the session must not depend on the window being open;
 --   * only finite numbers are saved (the program reads this file and stops on anything else, e.g. inf or nan);
 --   * every API is checked before it is used, a missing one only switches off its part.
 
@@ -192,6 +197,35 @@ local function NewSession(key)
     Live.FillBaseline()
 end
 
+-- Gross gold of the session. Every observation (a PLAYER_MONEY event, a reading) compares the money with the one of the last observation: a
+-- rise is added to s.gained, a fall to s.spent (copper, both positive), so gained - spent = moneyLast - money (the start). It counts per
+-- observation: several changes inside one frame are one difference. Without a start value (the first readings failed) nothing is counted
+-- until a reading inside the baseline window gives one; that reading is the start and counts nothing. The counters begin with the first
+-- observation: without one they are missing, never 0. A session that began with an addon without them goes on counting from its start value.
+local function Observe(s, money)
+    if Live.frozen or type(s) ~= "table" or not Finite(money) then return end
+    if not Finite(s.money) then
+        if not Finite(s.start) or Now() - s.start > BASELINE_WINDOW then return end
+        s.money = money
+    end
+    local last = Finite(s.moneyLast) and s.moneyLast or s.money
+    local gained = Finite(s.gained) and s.gained or 0
+    local spent = Finite(s.spent) and s.spent or 0
+    if money > last then
+        gained = gained + (money - last)
+    elseif money < last then
+        spent = spent + (last - money)
+    end
+    s.gained, s.spent, s.moneyLast = gained, spent, money
+end
+
+local function CountMoney()                  -- a money event: counted whether the window is open or not (one GetMoney, nothing else)
+    local s = type(StatTrackerUI) == "table" and not Live.frozen and StatTrackerUI.session or nil
+    if type(s) ~= "table" or s.key ~= CharKey() then return end
+    local money = ReadMoney()
+    if money ~= nil then Observe(s, money) end
+end
+
 -- Played time: the game answers RequestTimePlayed with TIME_PLAYED_MSG (seconds in total, seconds at this level). Any answer, also the
 -- scan's or a manual /played, is the new base; in between the time is the base plus the seconds since the answer (an estimate, measured
 -- accurate to about a second over half an hour). Asked for once after a login, and never while a base exists.
@@ -234,7 +268,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------- the values
 
--- { time, available, session = { key, display, start, age }, gold = { now, delta }, stats = { { id, label, text, number, coin, delta, state } },
+-- { time, available, session = { key, display, start, age }, gold = { now, delta, gained, spent }, stats = { { id, label, text, number, coin, delta, state } },
 --   played = { total, base, age, estimate }, rates = { ready, minAge, gold, kills, killsLabel } }
 -- state is "LIVE" (the game gave a value) or "UNKNOWN" (no value: never shown as 0); played is missing until the game has answered;
 -- the rates (per hour: copper, creatures killed) are there once the session is RATE_MIN_AGE seconds old
@@ -246,8 +280,10 @@ function Live.Values()
     if s then out.session = { key = s.key, display = DisplayName(s.key), start = s.start, age = Now() - s.start } end
     local money = ReadMoney()
     if money ~= nil then
+        if s then Observe(s, money) end
         out.gold = { now = money }
         if s and s.money ~= nil then out.gold.delta = money - s.money end
+        if s and Finite(s.gained) and Finite(s.spent) then out.gold.gained, out.gold.spent = s.gained, s.spent end
     end
     for _, def in ipairs(STATS) do
         local text, number = Reading(def)
@@ -325,6 +361,10 @@ function Live.PrintStatus()
     end
     if v.gold and v.gold.delta ~= nil then
         Say("  " .. Tr("Session-Gold: ", "Session gold: ") .. Signed(v.gold.delta, true))
+        if v.gold.gained ~= nil and v.gold.spent ~= nil then
+            Say("    " .. Tr("Eingenommen: ", "Received: ") .. Amount(v.gold.gained, true) .. "  "
+                .. Tr("Ausgegeben: ", "Spent: ") .. Amount(v.gold.spent, true))
+        end
     end
     if v.played then
         local note = ""
@@ -429,8 +469,9 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2)
         OnEnter(arg1, arg2)
     elseif event == "TIME_PLAYED_MSG" then
         OnPlayed(arg1)
-    elseif active then                             -- PARTY_KILL, QUEST_TURNED_IN, PLAYER_MONEY
-        ScheduleRead()
+    else                                           -- PARTY_KILL, QUEST_TURNED_IN, PLAYER_MONEY
+        if event == "PLAYER_MONEY" then pcall(CountMoney) end
+        if active then ScheduleRead() end
     end
 end)
 
