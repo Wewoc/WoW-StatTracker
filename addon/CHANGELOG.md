@@ -3,6 +3,13 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.3.1
+
+- New: the addon counts the **gold that comes in and the gold that goes out** in every session, gross and whatever the source (mail, auction house, vendors, trade): `StatTrackerSessions` gets `gained` and `spent` next to the money at the start and at the end (copper; `gained` minus `spent` is the change). Every change of your money is compared with the one before it, also while the window is closed: only your money is read at that moment, nothing else
+- New: the tooltip of the "Session gold" row in the window and `/statlive text` tell how much you received and how much you spent in the session
+- Changed: a session shorter than a minute is now recorded when gold changed in it (a short login only to collect the mail); the end value of the money is the one of the last change or reading
+- Note: several changes within the same moment count as one difference; payments into or out of the Warband bank (Retail) count as received or spent; a session that was already running when the addon was updated is counted from its start value on; a session in which the game gave no money value has no `gained` and `spent`, never 0. Nothing is read at the logout, as before; the scan data (`StatTrackerDB`, data contract 5) are unchanged and the program still ignores the variable
+
 ## 0.3.0
 
 - New: the addon **records every play session** of a character in a third saved variable, `StatTrackerSessions`: when the session started and ended, how long the character was flagged AFK, the played time (an estimate, marked so), the gold and the five live statistics (creatures killed, killing blows, deaths, quests completed, gold received) at the start and at the end. The game is read while you play (about 20 seconds after the login, then every minute and shortly after money, kills and quests) and the values go into the record at once; the logout only closes it, because the game gives wrong values at that moment (the money reads 0). A `/reload` goes on with the same session. Time on the character selection screen is not part of a session, and sessions shorter than a minute are not recorded. The last 200 sessions are kept. A value the game does not give is left out of the record, never written as 0; the values are those of the last reading (field `sampled`)
