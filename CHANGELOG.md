@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.7
+
+- Fixed: on **WoW Forever** a character could appear twice. The game stopped reporting a realm name, so the addon saved new scans under `Name-` instead of `Name-<realm>`, and the program counted the character twice (an old copy at an old level and a new one). The program now joins the two when it is sure they are the same character: both keys exist, the newest scan of each carries the same non-empty surname, and exactly one key with a realm fits. Otherwise nothing is joined and nothing is guessed. The scans of the old key move to the new one, the history page of the old key is removed once the character has its own, and a read of the saved variables keeps mapping the old key (the addon keeps it for good). Retail is not affected.
+- Changed: a character saved without a realm name is shown as `Name` (with a surname `Name Surname`), not `Name-`.
+- Note: before the scans of an old key are moved, StatTracker writes a copy of the database to `data/backups/merge/`. If that copy cannot be written, the read stops and nothing is changed. These copies are never deleted automatically.
+- Note: the addon itself is unchanged (still 0.3.1). Keys that you entered by hand in `top5`, the ignore rules or the delete list in `config.json` are not rewritten.
+- Docs: both READMEs and `docs/DEVELOPMENT.md` name the folder `backups/merge/`.
+- Developer: `importer.key_aliases` and `importer.fold_chars`, `importer.scans_by_char`/`import_data`/`import_notes` take the mapping, `db_backup.merge_backup`, `outputs.remove_merged_pages`, `char_names.display`; `tests/test_key_merge.py`.
+
 ## 0.2.6
 
 - New: **Install / update addon** can take the addon from GitHub. With the update check on, the button asks the repository `StatTracker-Addon` for its newest release and uses it when it is newer than both the addon that comes with the program and the installed one. The ZIP is checked against its checksum file (no checksum, no addon) and every file in it is checked before anything is unpacked. If anything fails, or the update check is off, the addon that comes with the program is installed and the log says why. A newer addon therefore reaches you without a new program release.
