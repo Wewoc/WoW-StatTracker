@@ -18,6 +18,8 @@
 # without it nobody is kept off. The database is not changed by either.
 # --skip gives the characters the import does not store (a JSON list of keys, config.char_blacklist of the game version: characters deleted on purpose);
 # their scans in the file are checked but not stored, and a line names them.
+# A client that names no realm (WoW Forever) writes "Name-" where it wrote "Name-Realm": main files the old scans under the new key first (importer.key_aliases,
+# a copy of the database in backups/merge/, importer.fold_chars) when both keys carry the same surname; the file's old entries are mapped the same way.
 #
 # Usage:
 #     python stat_parser.py --input PATH\StatTracker.lua [--db FILE] [--output FILE] [--history-dir DIR]
@@ -32,6 +34,7 @@ from pathlib import Path
 from core import config, paths
 from core.i18n import t
 from pages import outputs
+from store import db_backup
 from store import db_schema
 from store import importer
 from store import lua_reader
@@ -117,10 +120,25 @@ def main(argv=None):
 
     conn = db_schema.init_db(a.db)
     try:
+        # A client without a realm name writes "Name-" where it wrote "Name-Realm": the old scans in the database are filed under the new key first
+        # (after a copy; a copy that fails stops everything), and the same mapping applies to what the file brings
+        aliases = importer.key_aliases(conn, parsed["StatTrackerDB"], skip)
+        folds = importer.folded_keys(conn, aliases)
+        merge_lines = []
+        if folds:
+            try:
+                copy = db_backup.merge_backup(conn, a.db)
+            except db_backup.BackupError as exc:
+                sys.exit(t("parse_err_backup_failed", error=exc))
+            moved, dropped = importer.fold_chars(conn, folds)
+            merge_lines.append(t("parse_note_merged", count=moved, dropped=dropped, copy=copy,
+                                 pairs=", ".join(f"{old} -> {key}" for old, key in folds.items())))
         before = importer.last_scan_times(conn)
-        new, skipped, changed = importer.import_data(conn, parsed["StatTrackerDB"], skip)
+        new, skipped, changed = importer.import_data(conn, parsed["StatTrackerDB"], skip, aliases)
+        changed = list(dict.fromkeys([*changed, *folds.values()]))     # the page of a character that got older scans is written again
         fixed = importer.refresh_numbers(conn)
         payload, lines = outputs.build_outputs(conn, a.output, changed, a.history_dir, a.icons_dir, a.game_dir, a.product, top5=tiles, rules=rules)
+        lines = lines + outputs.remove_merged_pages(a.history_dir, aliases, payload)     # the page of an old key goes once the character has its own
     finally:
         conn.close()
 
@@ -130,12 +148,12 @@ def main(argv=None):
         print(t("parse_out_numbers", count=fixed))
     print(t("parse_out_db", path=a.db))
     print(t("parse_out_html", path=a.output, chars=len(payload["chars"]), stats=len(payload["stats"])))
-    for line in tile_lines + rule_lines + skip_lines + lines:
+    for line in tile_lines + rule_lines + skip_lines + merge_lines + lines:
         print(line)
     left_out = importer.skipped_keys(parsed["StatTrackerDB"], skip)
     if left_out:
         print(t("parse_note_blacklisted", count=len(left_out), keys=", ".join(left_out)))
-    for line in importer.import_notes(parsed["StatTrackerDB"], before, new, skip=skip):
+    for line in importer.import_notes(parsed["StatTrackerDB"], before, new, skip=skip, aliases=aliases):
         print(line)
 
 

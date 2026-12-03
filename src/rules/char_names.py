@@ -21,9 +21,13 @@ def split_key(key) -> tuple:
 
 
 def display(key, surname=None) -> str:
-    """The text a character is shown with: "Name / Realm", or the key itself when it has no realm part. `surname` (the last name the addon wrote with the
+    """The text a character is shown with: "Name / Realm", or the key itself when it has no realm part ("Name-", written by a client that names no realm,
+    is shown as "Name"; split_key keeps it whole, the key never changes). `surname` (the last name the addon wrote with the
     scan, data contract 5; None or empty for an older scan) follows the name: "Name Surname / Realm"."""
     name, realm = split_key(key)
+    head, dash, tail = str(key).partition("-")
+    if dash and head and not tail:                    # "Name-": the client names no realm (WoW Forever), the dash is no part of the name
+        name = head
     if isinstance(surname, str) and surname.strip() and name:
         name = f"{name} {surname.strip()}"
     return f"{name}{SEPARATOR}{realm}" if realm else name

@@ -4,7 +4,9 @@
 # importer.py
 # StatTracker - reads the scans out of the parsed SavedVariables table (read_scan, scans_by_char), stores them
 # (import_data, refresh_numbers; import_data leaves out the characters of the blacklist), deletes the scans of characters
-# on request (delete_chars) and says what the import found (import_notes). DATA_VERSION and check_data_version
+# on request (delete_chars) and says what the import found (import_notes). key_aliases, folded_keys and fold_chars
+# bring the scans of an old character key ("Name-Realm") together with the key without a realm ("Name-") that the client
+# writes since it names no realm (WoW Forever). DATA_VERSION and check_data_version
 # are the contract with the addon. Needs db_schema, stat_values and i18n.
 # Moved out of stat_parser.py; the rules are unchanged.
 
@@ -173,10 +175,12 @@ def read_scan(c):
             "gear": gear, "rep": rep, "skipped": skipped_gear + skipped_rep}
 
 
-def scans_by_char(db):
+def scans_by_char(db, aliases=None):
     """{char key: [scan, ...] oldest first}: the newest scan of `chars` and the older ones of `history`, all checked by
-    read_scan. Anything that is not a scan stops the import (it has not touched the database yet)."""
+    read_scan. Anything that is not a scan stops the import (it has not touched the database yet). `aliases` ({old key: key}, from
+    key_aliases): the scans of an old key are filed under the key it maps to; no mapping without it."""
     chars, history = db.get("chars"), db.get("history")
+    aliases = aliases or {}
     if history is not None and not isinstance(history, dict):
         sys.exit(t("parse_err_history_table"))
     found = {}
@@ -184,7 +188,7 @@ def scans_by_char(db):
         scan = read_scan(c)
         if scan is None:
             sys.exit(t("parse_err_incomplete_char", key=key))
-        found.setdefault(key, []).append(scan)
+        found.setdefault(aliases.get(key, key), []).append(scan)
     for key, entries in (history or {}).items():
         sequence = _sequence(entries)
         if sequence is None:
@@ -193,7 +197,7 @@ def scans_by_char(db):
             scan = read_scan(c)
             if scan is None:
                 sys.exit(t("parse_err_incomplete_history", key=key, n=n))
-            found.setdefault(key, []).append(scan)
+            found.setdefault(aliases.get(key, key), []).append(scan)
     for scans in found.values():
         scans.sort(key=lambda s: str(s["at"]))             # oldest first, so the numbers in the database follow the time
     return found
@@ -216,16 +220,17 @@ def store_details(conn, scan_id, scan):
         [(scan_id, *(row[c] for c in db_schema.REP_COLUMNS)) for row in scan["rep"]])
 
 
-def import_data(conn, db, skip=()):
+def import_data(conn, db, skip=(), aliases=None):
     """Stores the scans of the file: the newest of every character and the older ones in `history`. Returns
     (new, skipped, changed): the number of new scans, the number already in the database, and the keys of the
     characters that got a new scan. `skip`: the keys of characters that were deleted on purpose (the blacklist, config.char_blacklist):
-    their scans in the file are checked like all others, but nothing of them is stored."""
+    their scans in the file are checked like all others, but nothing of them is stored. `aliases` ({old key: key}, from key_aliases): the scans
+    of an old key are stored under the key it maps to."""
     meta = db.get("meta")
     chars = db.get("chars")
     if not isinstance(meta, dict) or not isinstance(chars, dict) or not chars:
         sys.exit(t("parse_err_no_chars"))
-    by_char = scans_by_char(db)
+    by_char = scans_by_char(db, aliases)
     skip = set(skip or ())
     by_char = {key: scans for key, scans in by_char.items() if key not in skip}
 
@@ -291,6 +296,59 @@ def skipped_keys(db, skip):
     return sorted(key for key in chars if key in set(skip or ())) if isinstance(chars, dict) else []
 
 
+def key_aliases(conn, db, skip=()):
+    """{old key: key}: which character keys of the file or the database are one character. Since the WoW Forever client names no realm, the addon writes
+    "Name-" (nothing after the "-") where it wrote "Name-Realm" before; the scans of both belong together. A key "Name-Realm" maps to "Name-" only if
+    both exist (in the file or in the database), the newest scan of each carries the SAME non-empty surname, exactly one "Name-Realm" qualifies for that
+    "Name-", and neither is on the blacklist `skip`; anything else is left alone, nothing is guessed. A Retail character has a realm in its key
+    and no "Name-" twin, so nothing maps. The file is checked like import_data does (a file that is no scan table gives {} here; import_data reports it)."""
+    chars = db.get("chars") if isinstance(db, dict) else None
+    if not isinstance(chars, dict) or not chars:
+        return {}
+    skip = set(skip or ())
+    newest = {}                                           # key -> (time of its newest scan, surname of that scan)
+    for key, at, surname in conn.execute("SELECT char_key, scanned_at, surname FROM scans s "
+                                         "WHERE scanned_at = (SELECT MAX(scanned_at) FROM scans WHERE char_key = s.char_key)"):
+        newest[key] = (str(at), surname)
+    for key, scans in scans_by_char(db).items():
+        last = scans[-1]                                  # oldest first
+        if key not in newest or str(last["at"]) > newest[key][0]:
+            newest[key] = (str(last["at"]), last["surname"])
+    sources = {}                                          # "Name-" -> the keys "Name-Realm" that qualify
+    for key, (_at, surname) in newest.items():
+        name, sep, realm = key.partition("-")
+        target = f"{name}-"
+        if not (sep and name and realm) or target not in newest or key in skip or target in skip:
+            continue
+        if surname and surname == newest[target][1]:
+            sources.setdefault(target, []).append(key)
+    return {key: target for target, keys in sources.items() if len(keys) == 1 for key in keys}
+
+
+def folded_keys(conn, aliases):
+    """The part of `aliases` ({old key: key}) whose old key still has scans in the database: what fold_chars would change."""
+    present = {key for (key,) in conn.execute("SELECT DISTINCT char_key FROM scans")}
+    return {old: key for old, key in (aliases or {}).items() if old in present}
+
+
+def fold_chars(conn, aliases):
+    """Files the stored scans of every old key under the key it maps to ({old key: key}, from key_aliases/folded_keys), in one transaction: all of it or,
+    on an error, none (the statistic values, equipment and reputation hang on the scan and move with it). A scan the key already has at the very same
+    time is a copy: the old one is dropped. Returns (scans moved, copies dropped). The caller makes a copy of the database first (db_backup.merge_backup)."""
+    moved = dropped = 0
+    try:
+        for old, key in (aliases or {}).items():
+            moved += conn.execute("UPDATE OR IGNORE scans SET char_key = ? WHERE char_key = ?", (key, old)).rowcount
+            for table in ("stat_values", "scan_gear", "scan_reputation"):
+                conn.execute(f"DELETE FROM {table} WHERE scan_id IN (SELECT scan_id FROM scans WHERE char_key = ?)", (old,))
+            dropped += conn.execute("DELETE FROM scans WHERE char_key = ?", (old,)).rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return moved, dropped
+
+
 def delete_chars(conn, keys):
     """Deletes every stored scan of these characters (their statistic values, equipment and reputation with them) in one transaction: all of it or, on
     an error, none. Returns the number of scans deleted. The names of the statistics and factions (stat_defs, rep_defs) stay, they belong to no character.
@@ -348,30 +406,35 @@ def _scan_time(text):
         return None
 
 
-def _file_scan_times(db):
+def _file_scan_times(db, aliases=None):
     """{char key: [time of every scan of the file, oldest first]}: the newest one of `chars` and the older ones of
-    `history`. What is not a scan with a readable time is left out (import_data reports it)."""
+    `history`. What is not a scan with a readable time is left out (import_data reports it). `aliases` ({old key: key}): the times of an old key
+    count for the key it maps to."""
     chars = db.get("chars") if isinstance(db, dict) else None
     if not isinstance(chars, dict):
         return {}
     history = db.get("history")
+    aliases = aliases or {}
     found = {}
     for key, c in chars.items():
         entries = [c] + (_sequence((history or {}).get(key)) or [] if isinstance(history, dict) else [])
         times = sorted(at for at in (_scan_time(e.get("scannedAt")) for e in entries if isinstance(e, dict)) if at)
         if times:
-            found[key] = times
+            found.setdefault(aliases.get(key, key), []).extend(times)
+    for times in found.values():
+        times.sort()
     return found
 
 
-def import_notes(db, before, new, now=None, skip=()):
+def import_notes(db, before, new, now=None, skip=(), aliases=None):
     """Lines about the age of the data after an import: how old the newest scan is when nothing new
     came, or that scans may be missing when days lie between the previous scan of a character in the
     database (`before`, from last_scan_times) and the oldest scan of the file that is newer. A file that reaches
     back to the previous scan or beyond has nothing missing in between. Anything odd in the data is
-    left to import_data to report: no note then. `skip`: the blacklist: its characters are not looked at."""
+    left to import_data to report: no note then. `skip`: the blacklist: its characters are not looked at. `aliases` ({old key: key}, from key_aliases):
+    an old key counts as the key it maps to (`before` is read after fold_chars, so it already holds them together)."""
     skip = set(skip or ())
-    times = {key: at for key, at in _file_scan_times(db).items() if key not in skip}
+    times = {key: at for key, at in _file_scan_times(db, aliases).items() if key not in skip}
     if not times:
         return []
     if new == 0:

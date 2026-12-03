@@ -574,6 +574,12 @@ _STRINGS = {
         "de": "Hinweis: {count} Charaktere stehen auf der Liste der gelöschten und wurden nicht eingelesen: {keys}",
         "en": "Note: {count} characters are on the list of deleted ones and were not imported: {keys}",
     },
+    "parse_note_merged": {
+        "de": "Hinweis: {count} Scans unter einem alten Schlüssel (mit Realm) wurden mit dem Charakter ohne Realm zusammengeführt ({pairs}; {dropped} doppelte entfernt). "
+              "Kopie der Datenbank davor: {copy}",
+        "en": "Note: {count} scans stored under an old key (with a realm) were merged into the character without a realm ({pairs}; {dropped} duplicates dropped). "
+              "Copy of the database made first: {copy}",
+    },
     "parse_warn_char_rules": {
         "de": "WARNUNG: Die Regeln zum Ausblenden von Charakteren sind kein gültiges JSON und werden nicht angewendet: {error}",
         "en": "WARNING: the rules that hide characters are not valid JSON and are not applied: {error}",
@@ -585,6 +591,10 @@ _STRINGS = {
     "parse_out_history_removed": {
         "de": "Verläufe: {count} entfernt, Charakter ausgeblendet ({path})",
         "en": "History:  {count} removed, character hidden ({path})",
+    },
+    "parse_out_history_merged": {
+        "de": "Verläufe: {count} entfernt, Charakter unter dem Schlüssel ohne Realm zusammengeführt ({path})",
+        "en": "History:  {count} removed, character merged under the key without a realm ({path})",
     },
     "parse_warn_history_remove": {
         "de": "WARNUNG: Verlaufsseite von {key} nicht entfernt: {error}",

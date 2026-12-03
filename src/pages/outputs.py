@@ -5,7 +5,8 @@
 # StatTracker - the files an import leaves behind besides the database: the stats page (write_html, which first fills
 # the numbered places of the page with their blocks, pages/blocks/layout.py; write_snapshot writes the page as the window shows it now,
 # for the browser), the item icons
-# (update_icons, read through wow_icons) and the history pages (update_history_pages, written by stat_history).
+# (update_icons, read through wow_icons) and the history pages (update_history_pages, written by stat_history; remove_merged_pages drops the page of
+# an old character key once the character has its own page, see importer.key_aliases).
 # The icons and the history pages are extras: a failure there becomes a warning line and never stops the import
 # or the stats page. build_outputs makes all of them in their order (icons, history pages, stats page) for a connection;
 # rebuild_outputs does the same from the database alone, without the SavedVariables file and without writing to the
@@ -117,6 +118,27 @@ def update_history_pages(conn, history_dir, html_path, changed, icons_dir=None, 
     links = {key: {"href": quote((rel / item["file"]).as_posix()), "scans": item["scans"]}
              for key, item in result["links"].items()}
     return {"dir": rel.as_posix(), "links": links}, lines
+
+
+def remove_merged_pages(history_dir, aliases, payload):
+    """Lines to print after the history page of an old character key was replaced: `aliases` ({old key: key}, importer.key_aliases) says which
+    keys are one character with another; the page file of the old key (exactly stat_history.page_name, only if it is there) is deleted, but only when
+    the key it maps to has a page now (`payload`, from build_outputs: its "history" links), so a failed or missing new page never costs the old one. No
+    history folder or no mapping: nothing. A file that cannot be deleted is a warning line, never an error."""
+    links = ((payload or {}).get("history") or {}).get("links") or {}
+    if not history_dir or not aliases or not links:
+        return []
+    removed, lines = 0, []
+    for old, key in sorted(aliases.items()):
+        if key not in links:
+            continue
+        try:
+            removed += bool(stat_history.remove_page(history_dir, old))
+        except OSError as exc:
+            lines.append(t("parse_warn_history_remove", key=old, error=exc))
+    if removed:
+        lines.insert(0, t("parse_out_history_merged", count=removed, path=history_dir))
+    return lines
 
 
 def build_outputs(conn, html_path, changed, history_dir=None, icons_dir=None, game_dir=None, product=None, top5=None, rules=None):
