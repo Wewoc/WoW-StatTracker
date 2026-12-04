@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8
+
+- New: the history page has a third view, **Index (last value = 100)**. The newest value of each line is 100 and every earlier value is shown relative to it, so a line that started near zero (level 1, the first seconds of played time) no longer flattens the others. A line whose last value is 0 is not drawn and is named below the chart. The lines move with every new scan, because the newest value is always 100.
+- Note: existing history pages are written again once after the update, so they get the new view.
+- Developer: `html_hist_mode_index_last`, `html_hist_index_skipped_last`.
+
 ## 0.2.7
 
 - Fixed: on **WoW Forever** a character could appear twice. The game stopped reporting a realm name, so the addon saved new scans under `Name-` instead of `Name-<realm>`, and the program counted the character twice (an old copy at an old level and a new one). The program now joins the two when it is sure they are the same character: both keys exist, the newest scan of each carries the same non-empty surname, and exactly one key with a realm fits. Otherwise nothing is joined and nothing is guessed. The scans of the old key move to the new one, the history page of the old key is removed once the character has its own, and a read of the saved variables keeps mapping the old key (the addon keeps it for good). Retail is not affected.
