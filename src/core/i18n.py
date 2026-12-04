@@ -767,6 +767,7 @@ _STRINGS = {
     "html_hist_count": {"de": "{shown} von {total} Statistiken", "en": "{shown} of {total} statistics"},
     "html_hist_mode_abs": {"de": "Absolut", "en": "Absolute"},
     "html_hist_mode_index": {"de": "Index (erster Wert = 100)", "en": "Index (first value = 100)"},
+    "html_hist_mode_index_last": {"de": "Index (letzter Wert = 100)", "en": "Index (last value = 100)"},
     "html_hist_limit": {"de": "Höchstens {n} Statistiken gleichzeitig.", "en": "At most {n} statistics at a time."},
     "html_hist_none_selected": {
         "de": "Wähle mindestens eine Statistik aus der Liste.",
@@ -779,6 +780,10 @@ _STRINGS = {
     "html_hist_index_skipped": {
         "de": "Im Index nicht dargestellt (der erste Wert ist 0): {names}",
         "en": "Not shown in the index (the first value is 0): {names}",
+    },
+    "html_hist_index_skipped_last": {
+        "de": "Im Index nicht dargestellt (der letzte Wert ist 0): {names}",
+        "en": "Not shown in the index (the last value is 0): {names}",
     },
     "html_hist_note": {
         "de": "Die Punkte sind die gespeicherten Scans. Dazwischen wird nichts aufgefüllt, ein Scan ohne Zahl "

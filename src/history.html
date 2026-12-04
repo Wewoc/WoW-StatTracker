@@ -195,6 +195,7 @@ function init() {
   const mode = $("mode");
   mode.add(new Option(UI.hist_mode_abs || "", "abs"));
   mode.add(new Option(UI.hist_mode_index || "", "index"));
+  mode.add(new Option(UI.hist_mode_index_last || "", "index_last"));
 
   ["q", "cat", "changed"].forEach(id => $(id).addEventListener("input", renderList));
   mode.addEventListener("input", renderChart);
@@ -279,15 +280,16 @@ function renderChart() {
   const picked = [...chosen].map(id => BY_ID.get(id)).filter(Boolean);
   renderChips(picked);
   $("ilvlNote").hidden = !chosen.has("ilvl_total");   // what "overall" means, only while that line is drawn
-  const index = $("mode").value === "index";
+  const mode = $("mode").value;                  // "abs", "index" (first value = 100) or "index_last" (last value = 100)
+  const index = mode === "index" || mode === "index_last";
   const skipped = [];
   const traces = [];
   picked.forEach((s, i) => {
     const vals = shown(s);
     let y = vals;
     if (index) {
-      const first = vals.findIndex(isNum);
-      const base = first < 0 ? 0 : vals[first];
+      const at = mode === "index_last" ? vals.map(isNum).lastIndexOf(true) : vals.findIndex(isNum);
+      const base = at < 0 ? 0 : vals[at];
       if (base === 0) { skipped.push(s.name); return; }   // no 100 % to measure against: not drawn, not guessed
       y = vals.map(x => (isNum(x) ? x / base * 100 : null));
     }
@@ -300,7 +302,7 @@ function renderChart() {
   });
 
   $("skipped").hidden = !skipped.length;
-  $("skipped").textContent = skipped.length ? fmt(UI.hist_index_skipped, {names: skipped.join(", ")}) : "";
+  $("skipped").textContent = skipped.length ? fmt(mode === "index_last" ? UI.hist_index_skipped_last : UI.hist_index_skipped, {names: skipped.join(", ")}) : "";
   const chart = $("chart");
   if (typeof Plotly === "undefined") {
     chart.hidden = true;
