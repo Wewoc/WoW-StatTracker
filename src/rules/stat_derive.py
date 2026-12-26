@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # stat_derive.py
-# Derived statistics: rates per hour of played time, from the newest scan of each character.
+# Derived statistics: rates per hour of played time, from the newest scan of each character (compute), and what was added since an older
+# scan of the same character (recent).
 #
 # Pure calculation: no UI, no database or file access, no project imports (stdlib only).
 # It takes the shape of page_payload.build_payload()["stats"] and returns plain data; the
@@ -15,6 +16,8 @@
 #   too_little_played  less played time than the minimum, the rate would be noise
 #   no_stat            the statistic is missing or not numeric in this scan
 #   no_chars           (account total) no character was usable
+#   no_compare         (recent) no older scan lies far enough back in played time
+#   counter_fell       (recent) the counter became smaller between the two scans (reset by the game)
 
 import math
 from typing import NamedTuple
@@ -23,6 +26,7 @@ from typing import NamedTuple
 # a test keeps both in step). Its value_num is in seconds.
 PLAYED_TOTAL_ID = -1
 MIN_PLAYED_SECONDS = 3600
+RECENT_MIN_SECONDS = 1800     # played time between the newest scan and the one it is compared with, less is noise
 EMPTY_TEXT = "--"          # what the game shows for a counter that never fired
 
 
@@ -46,12 +50,21 @@ ROLES = (
     Role("gold", (328,), "derive_gold", "gold", 10000, False),            # Gold acquired, total (copper)
 )
 
+# What "added recently" counts: the roles above without PvP kills, plus the killing blows (not a rate column of compute).
+KILLING_BLOWS = Role("killing_blows", (1487,), "derive_recent_killing_blows", "count", 1, False)
+RECENT_ROLES = (ROLES[0], KILLING_BLOWS, ROLES[2], ROLES[3])
+# The names of these counts without "per hour" (the labels of ROLES name the rate).
+RECENT_LABEL_KEYS = {"kills_pve": "derive_recent_kills", "killing_blows": KILLING_BLOWS.label_key,
+                     "deaths": "derive_recent_deaths", "gold": "derive_recent_gold"}
+
 # i18n keys of the reason codes (see the header); the caller looks the texts up.
 REASON_KEYS = {
     "no_played": "derive_reason_no_played",
     "too_little_played": "derive_reason_too_little_played",
     "no_stat": "derive_reason_no_stat",
     "no_chars": "derive_reason_no_chars",
+    "no_compare": "derive_reason_no_compare",
+    "counter_fell": "derive_reason_counter_fell",
 }
 
 
@@ -124,3 +137,39 @@ def compute(stats, char_keys, roles=ROLES, min_played=MIN_PLAYED_SECONDS):
         out.append({"role": role.key, "label_key": role.label_key, "unit": role.unit,
                     "chars": per_char, "total": _total(per_char)})
     return {"min_played_seconds": min_played, "roles": out}
+
+
+def _added(role, scans, hours):
+    """What a counter grew by from the first to the last of these scans, and per played hour."""
+    values = [_counter(role, scan["cells"]) for scan in scans]
+    if values[0] is None or values[-1] is None:
+        return {"reason": "no_stat"}
+    known = [value for value in values if value is not None]
+    if any(later < earlier for earlier, later in zip(known, known[1:])):
+        return {"reason": "counter_fell"}
+    delta = (values[-1] - values[0]) / role.scale
+    return {"delta": delta, "rate": delta / hours}
+
+
+def recent(scans, roles=RECENT_ROLES, min_played=RECENT_MIN_SECONDS):
+    """What one character added lately: its newest scan against the newest older scan that has at least `min_played` seconds of played time less.
+
+    scans: the scans of the character, oldest first, {"at": text, "played": seconds or None, "level": int or None,
+    "cells": {stat_id: (text, number)}}.
+    Returns {"since": text of the older scan, "seconds": played time between them, "levels": levels gained or None,
+    "roles": {role: {"delta", "rate"} or {"reason"}}} or {"reason"} when there is nothing to compare with."""
+    newest = scans[-1] if scans else {}
+    played = newest.get("played")
+    if not _is_number(played) or played <= 0:
+        return {"reason": "no_played"}
+    for first in range(len(scans) - 2, -1, -1):
+        before = scans[first]["played"]
+        if _is_number(before) and 0 < before <= played - min_played:
+            break
+    else:
+        return {"reason": "no_compare"}
+    seconds = played - scans[first]["played"]
+    old, new = scans[first]["level"], newest["level"]
+    return {"since": scans[first]["at"], "seconds": seconds,
+            "levels": new - old if isinstance(old, int) and isinstance(new, int) else None,
+            "roles": {role.key: _added(role, scans[first:], seconds / 3600) for role in roles}}

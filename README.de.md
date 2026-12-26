@@ -9,6 +9,7 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 - Windows-Programm mit eigenem Fenster: Die Statistik-Seite wird darin gezeigt, ein Browser muss nicht eingerichtet werden; deutsche und englische Oberfläche, sechs Farbschemata
 - **Top 5**: fünf Kacheln oben auf der Seite, jede mit einem Wert, den du wählst (eine Statistik, zusammengefasst für alle Charaktere, eine Klasse, Rasse, Fraktion, einen Realm oder einen einzelnen Charakter)
 - Raten pro Spielstunde (Kills, Tode, Gold) je Charakter und insgesamt; lässt sich eine Zahl nicht berechnen, nennt die Seite den Grund
+- **Zuletzt dazugekommen**: was jeder Charakter seit einem früheren Scan dazubekommen hat (getötete Kreaturen, Todesstöße, Tode, Gold, Level), mit dem Wert pro Spielstunde
 - **Sitzungen**: je Charakter die Zahl der Spielsitzungen, ihre durchschnittliche und gesamte Dauer und die letzte mit ihrer Gold-Änderung (zeichnet das Addon ab 0.3.0 auf)
 - **Wann ich spiele**: zwei Heatmaps deiner Spielzeit aus den Sitzungen, nach Wochentag und Uhrzeit und als Kalender mit einem Feld je Tag
 - Gruppiert deine Charaktere nach Klasse, Rasse, Fraktion oder Realm

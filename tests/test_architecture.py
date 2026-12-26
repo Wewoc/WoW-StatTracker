@@ -72,9 +72,10 @@ LEAF_MODULES = {
     "footer": {"markup"},
     "sessions": {"markup", "numfmt"},
     "heatmaps": {"markup"},
+    "recent": {"markup", "numfmt"},
     "char_picker": {"markup"},
     "stat_table": {"markup", "view", "table_rules"},
-    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "view"},           # a new block module is added here and in layout.INDEX/MODULES
+    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "recent", "view"},           # a new block module is added here and in layout.INDEX/MODULES
 }
 
 

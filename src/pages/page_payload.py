@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # page_payload.py
 # StatTracker - the data of the stats page: build_payload (the newest scan of every character, the statistics,
-# the rates of stat_derive, the reputation list, the play sessions and the play time heatmaps, the texts of the page; a statistic with a coin text has "gold": true),
-# derived_payload, rep_payload, sessions_payload (the figures of the play sessions, rules/session_rules.py) and heat_payload (rules/heat_rules.py).
+# the rates of stat_derive, the reputation list, what was added since an older scan, the play sessions and the play time heatmaps, the texts of the page; a statistic with a coin text has "gold": true),
+# derived_payload, recent_payload (stat_derive.recent), rep_payload, sessions_payload (the figures of the play sessions, rules/session_rules.py) and heat_payload (rules/heat_rules.py).
 # Reads the statistics database through the connection it is given and writes nothing. The characters that the rules of the game version
 # (config.char_rules, see rules/char_rules.py) keep off the page are taken out first, so everything built from the characters (the statistics, the rates,
 # the reputation, and with them every block) never sees them; the database is not changed. Needs stat_values,
@@ -33,6 +33,35 @@ def derived_payload(stats, chars, lang):
             if "reason" in res:
                 res["why"] = i18n.raw(stat_derive.REASON_KEYS[res["reason"]], lang)
     return derived
+
+
+def recent_payload(conn, chars, lang):
+    """What the characters of the page added lately (stat_derive.recent over all their scans) with the display texts of `lang`:
+    {"minutes", "roles": [{"role", "label", "unit"}], "chars": {key: ...}}, or None when no character has a second scan."""
+    ids = [stat_derive.PLAYED_TOTAL_ID] + [sid for role in stat_derive.RECENT_ROLES for sid in role.ids]
+    keys = {c["key"] for c in chars}
+    by_char = {}
+    for key, scan_id, at, level, stat_id, text, num in conn.execute(
+            "SELECT s.char_key, s.scan_id, s.scanned_at, s.level, v.stat_id, v.value_text, v.value_num FROM scans s "
+            f"LEFT JOIN stat_values v ON v.scan_id = s.scan_id AND v.stat_id IN ({','.join('?' * len(ids))}) "
+            "ORDER BY s.char_key, s.scanned_at, s.scan_id", ids):
+        if key not in keys:
+            continue
+        scan = by_char.setdefault(key, {}).setdefault(scan_id, {"at": at, "level": level, "played": None, "cells": {}})
+        if stat_id == stat_derive.PLAYED_TOTAL_ID:
+            scan["played"] = num
+        elif stat_id is not None:
+            scan["cells"][stat_id] = (text, num)
+    if not any(len(scans) > 1 for scans in by_char.values()):
+        return None
+    result = {key: stat_derive.recent(list(scans.values())) for key, scans in by_char.items()}
+    for entry in result.values():
+        for item in (entry, *entry.get("roles", {}).values()):
+            if "reason" in item:
+                item["why"] = i18n.raw(stat_derive.REASON_KEYS[item["reason"]], lang)
+    return {"minutes": stat_derive.RECENT_MIN_SECONDS // 60,
+            "roles": [{"role": r.key, "label": i18n.raw(stat_derive.RECENT_LABEL_KEYS[r.key], lang), "unit": r.unit} for r in stat_derive.RECENT_ROLES],
+            "chars": result}
 
 
 REP_PAYLOAD_NUMBERS = ("reaction", "standing", "lo", "hi", "level", "max_level", "renown", "earned", "need", "max_renown")
@@ -161,6 +190,9 @@ def build_payload(conn, lang=None, history=None, top5=None, rules=None):
                "chars": chars,
                "stats": sorted(defs.values(), key=lambda d: (d["cat"], d["name"])),
                "derived": derived_payload(list(defs.values()), chars, lang)}
+    recent = recent_payload(conn, chars, lang)
+    if recent:
+        payload["recent"] = recent
     rep = rep_payload(conn, scan_to_char)
     if rep:
         payload["rep"] = rep

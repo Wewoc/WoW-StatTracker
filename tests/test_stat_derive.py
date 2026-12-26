@@ -189,8 +189,9 @@ def test_played_total_id_matches_the_parser():
 
 
 def test_every_text_key_exists_in_both_languages():
-    assert set(stat_derive.REASON_KEYS) == {"no_played", "too_little_played", "no_stat", "no_chars"}
-    keys = [r.label_key for r in ROLES] + list(stat_derive.REASON_KEYS.values())
+    assert set(stat_derive.REASON_KEYS) == {"no_played", "too_little_played", "no_stat", "no_chars", "no_compare", "counter_fell"}
+    keys = [r.label_key for r in ROLES] + list(stat_derive.REASON_KEYS.values()) + list(stat_derive.RECENT_LABEL_KEYS.values())
+    assert list(stat_derive.RECENT_LABEL_KEYS) == [r.key for r in stat_derive.RECENT_ROLES]
     for key in keys:
         assert set(i18n._STRINGS[key]) == {"de", "en"}, key
 
@@ -270,3 +271,78 @@ def test_module_is_a_stdlib_leaf():
             imported.add(node.module.split(".")[0])
     project = {p.stem for p in SRC.rglob("*.py")} | {p.name for p in SRC.iterdir() if p.is_dir()}      # modules and the folders (core, ...)
     assert not imported & project, imported & project
+
+
+# ------------------------------------------------------------------------------------------------ what was added since an older scan
+def scan(minutes, at="", level=10, **counters):
+    """One scan for recent(): kills, blows, deaths, gold as (text, number) or a number."""
+    ids = {"kills": 107, "blows": 1487, "deaths": 60, "gold": 328}
+    cells = {ids[name]: value if isinstance(value, tuple) else (str(value), value) for name, value in counters.items()}
+    return {"at": at, "played": None if minutes is None else minutes * 60, "level": level, "cells": cells}
+
+
+FULL = dict(kills=100, blows=50, deaths=2, gold=50000)
+
+
+def test_recent_compares_with_the_newest_scan_that_is_far_enough_back():
+    scans = [scan(10, "a", 8, **FULL), scan(70, "b", 9, **FULL), scan(95, "c", **FULL),
+             scan(100, "d", 11, kills=130, blows=56, deaths=2, gold=80000)]
+    result = stat_derive.recent(scans)
+    assert (result["since"], result["seconds"], result["levels"]) == ("b", 30 * 60, 2)      # exactly 30 minutes back is enough, 5 are not
+    assert result["roles"]["kills_pve"] == {"delta": 30, "rate": 60}
+    assert result["roles"]["killing_blows"] == {"delta": 6, "rate": 12}
+    assert result["roles"]["deaths"] == {"delta": 0, "rate": 0}                             # a real zero
+    assert result["roles"]["gold"] == {"delta": 3, "rate": 6}
+    assert list(result["roles"]) == ["kills_pve", "killing_blows", "deaths", "gold"]
+
+
+def test_recent_needs_an_older_scan_and_a_played_time():
+    assert stat_derive.recent([]) == {"reason": "no_played"}
+    assert stat_derive.recent([scan(100, **FULL)]) == {"reason": "no_compare"}
+    assert stat_derive.recent([scan(71, **FULL), scan(100, **FULL)]) == {"reason": "no_compare"}
+    assert stat_derive.recent([scan(10, **FULL), scan(None, **FULL)]) == {"reason": "no_played"}
+    assert stat_derive.recent([scan(None, **FULL), scan(0, **FULL), scan(100, **FULL)]) == {"reason": "no_compare"}
+    skipped = stat_derive.recent([scan(10, "a", **FULL), scan(None, "b", **FULL), scan(100, **FULL)])
+    assert skipped["since"] == "a"
+
+
+def test_recent_gives_a_reason_instead_of_a_number():
+    fell = [scan(10, **FULL), scan(60, **FULL), scan(80, **dict(FULL, gold=10)), scan(100, **dict(FULL, gold=90000, kills=90))]
+    roles = stat_derive.recent(fell)["roles"]
+    assert roles["gold"] == {"reason": "counter_fell"}                 # fell in between, although it ends higher
+    assert roles["kills_pve"] == {"reason": "counter_fell"}
+    assert roles["killing_blows"] == {"delta": 0, "rate": 0}
+    missing = stat_derive.recent([scan(10, deaths=("--", None)), scan(100, kills=5, deaths=3)])
+    assert missing["roles"]["kills_pve"] == {"reason": "no_stat"} and missing["roles"]["gold"] == {"reason": "no_stat"}
+    assert missing["roles"]["deaths"] == {"delta": 3, "rate": 2}       # "--" counts as 0 for deaths only
+    gap = stat_derive.recent([scan(10, kills=1), scan(80), scan(100, kills=4)])
+    assert gap["roles"]["kills_pve"] == {"delta": 3, "rate": 2}        # a scan in between without the value does not matter
+    assert stat_derive.recent([scan(10, level=None, **FULL), scan(100, **FULL)])["levels"] is None
+    assert stat_derive.recent([scan(10, **FULL), scan(0, **FULL)]) == {"reason": "no_played"}
+    assert stat_derive.recent([scan(10, kills=1), scan(100)])["roles"]["kills_pve"] == {"reason": "no_stat"}   # the newest lacks it
+    earlier = stat_derive.recent([scan(10, kills=500), scan(60, kills=2), scan(100, kills=8)])
+    assert earlier["roles"]["kills_pve"] == {"delta": 6, "rate": 9}     # what happened before the compared scan does not matter
+
+
+def test_the_payload_carries_what_the_characters_added(tmp_path):
+    from pages import page_payload
+    from store import db_schema, importer
+
+    def entry(at, minutes, kills, level=10):
+        return {"scannedAt": at, "scannedEpoch": 1, "class": "Mage", "level": level, "faction": "Alliance",
+                "playedTotal": minutes * 60, "stats": {107: str(kills)}}
+
+    conn = db_schema.init_db(tmp_path / "r.db")
+    meta = {107: {"name": "Creatures killed", "cat": "Combat"}}
+    importer.import_data(conn, {"meta": meta, "chars": {"A-": entry("2026-10-01 10:00:00", 60, 10)}})
+    assert "recent" not in page_payload.build_payload(conn, "en")       # no character has a second scan
+    importer.import_data(conn, {"meta": meta, "chars": {"A-": entry("2026-10-02 10:00:00", 120, 70, 12), "B-": entry("2026-10-02 10:00:00", 5, 1)}})
+    field = page_payload.build_payload(conn, "en")["recent"]
+    assert field["minutes"] == 30 and [r["role"] for r in field["roles"]] == ["kills_pve", "killing_blows", "deaths", "gold"]
+    assert field["roles"][0] == {"role": "kills_pve", "label": "Creatures killed", "unit": "count"}
+    a = field["chars"]["A-"]
+    assert (a["since"], a["levels"], a["roles"]["kills_pve"]) == ("2026-10-01 10:00:00", 2, {"delta": 60, "rate": 60})
+    assert a["roles"]["gold"] == {"reason": "no_stat", "why": "statistic missing"}
+    assert field["chars"]["B-"] == {"reason": "no_compare", "why": "too little played time yet"}
+    hidden = page_payload.build_payload(conn, "en", rules=[{"type": "char", "value": "B-"}])["recent"]
+    assert list(hidden["chars"]) == ["A-"]

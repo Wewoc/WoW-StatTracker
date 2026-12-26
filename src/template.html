@@ -48,6 +48,8 @@
   .rwrap th { cursor: default; }
   tr.total td { font-weight: 700; background: var(--head); }
   #sest td.num { white-space: nowrap; }   /* date, time and durations of the Sessions block stay on one line */
+  #recent td.num { white-space: nowrap; }
+  #recent th, #recent td { padding-left: 7px; padding-right: 7px; }
   .heat { overflow-x: auto; margin-top: 4px; }   /* the two heatmaps: small squares, the stronger the gold the more play time */
   .heat table { width: auto; border-collapse: separate; border-spacing: 2px; }
   .heat th { position: static; background: none; border: 0; padding: 0 3px 0 0; color: var(--dim); font-weight: 400; font-size: .7rem; cursor: default; }
@@ -92,6 +94,7 @@
 
 <div data-slot="10"></div>
 <div data-slot="1"></div>
+<div data-slot="13"></div>
 <div data-slot="11"></div>
 <div data-slot="12"></div>
 <div data-slot="2"></div>

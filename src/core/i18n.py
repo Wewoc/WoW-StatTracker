@@ -684,6 +684,12 @@ _STRINGS = {
     "derive_kills_pvp": {"de": "Ehrenhafte Siege pro Std.", "en": "Honorable kills per hour"},
     "derive_deaths": {"de": "Tode pro Std.", "en": "Deaths per hour"},
     "derive_gold": {"de": "Erhaltenes Gold pro Std. (in Gold)", "en": "Gold acquired per hour (in gold)"},
+    "derive_recent_kills": {"de": "Kreaturen getötet", "en": "Creatures killed"},
+    "derive_recent_killing_blows": {"de": "Todesstöße", "en": "Killing blows"},
+    "derive_recent_deaths": {"de": "Tode", "en": "Deaths"},
+    "derive_recent_gold": {"de": "Erhaltenes Gold (in Gold)", "en": "Gold acquired (in gold)"},
+    "derive_reason_no_compare": {"de": "noch zu wenig Spielzeit", "en": "too little played time yet"},
+    "derive_reason_counter_fell": {"de": "Zähler ist gesunken", "en": "counter went down"},
     "derive_reason_no_played": {"de": "keine Spielzeit", "en": "no played time"},
     "derive_reason_too_little_played": {"de": "zu wenig Spielzeit", "en": "too little played time"},
     "derive_reason_no_stat": {"de": "Statistik fehlt", "en": "statistic missing"},
@@ -734,6 +740,17 @@ _STRINGS = {
         "en": "Play time of all characters from login to logout (AFK counts), in the local time of this computer. Stronger colour = more time; "
               "point at a square for the figure. The calendar shows at most 53 weeks. The addon keeps only the latest 200 sessions: what was not "
               "imported in time is missing."},
+    "html_recent_title": {"de": "Zuletzt dazugekommen", "en": "Added lately"},
+    "html_recent_col_char": {"de": "Charakter", "en": "Character"},
+    "html_recent_col_since": {"de": "Verglichen mit", "en": "Compared with"},
+    "html_recent_col_levels": {"de": "Level", "en": "Levels"},
+    "html_recent_played": {"de": "{time} gespielt", "en": "{time} played"},
+    "html_recent_per_hour": {"de": "{n} pro Std.", "en": "{n} per h"},
+    "html_recent_note": {
+        "de": "Zuwachs vom genannten Scan bis zum neuesten: es ist der jüngste Scan mit mindestens {minutes} Minuten weniger Spielzeit. "
+              "Ein Zähler, der dazwischen gesunken ist oder fehlt, zeigt keinen Wert.",
+        "en": "Growth from the named scan to the newest one: it is the latest scan with at least {minutes} minutes less played time. "
+              "A counter that went down in between or is missing shows no value."},
     "html_sessions_title": {"de": "Sitzungen", "en": "Sessions"},
     "html_sessions_col_char": {"de": "Charakter", "en": "Character"},
     "html_sessions_col_count": {"de": "Sitzungen", "en": "Sessions"},
