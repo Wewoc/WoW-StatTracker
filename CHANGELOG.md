@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- New: the program reads the **play sessions** that the addon records (addon 0.3.0 and later) and stores them in the database. Reading the same file again changes nothing, a session that is still running is updated with its later state, and a value the addon did not record stays unknown, never 0. The log says how many sessions are new, updated and unchanged. Joining a WoW Forever character and deleting a character include its sessions.
+- New: a block **Sessions** on the statistics page, below the rates: per character and over all, the number of sessions, their average and total duration and the latest session with its change of gold. The duration is the time from start to end, time away from the keyboard included. A character without sessions shows a dash.
+- New: the history pages have three more lines in the category **Sessions**: the **gold balance** at the start and end of every session, and the gold **received** and **spent** per session (both need addon 0.3.1; gold moved to or from a bank counts as well).
+- New: the log notes when play sessions may be missing, because the oldest session in the file starts at least two days after the last one in the database (the addon keeps only the latest 200 sessions of the account).
+- Note: the database gets a new layout (version 5). Before it is changed, a copy is written to `data/backups/migration/`. An older version of the program refuses the changed database.
+- Note: existing history pages are written again once after the update.
+- Note: the addon that comes with the program is 0.3.1.
+- Docs: both READMEs, the landing page and `docs/DEVELOPMENT.md`.
+- Developer: tables `sessions` and `session_stats`, `importer.import_sessions`, `rules/session_rules.py`, `pages/blocks/sessions.py`; `tests/test_sessions_import.py`, `tests/test_session_rules.py`, `tests/test_sessions_block.py`.
+
 ## 0.2.8
 
 - New: the history page has a third view, **Index (last value = 100)**. The newest value of each line is 100 and every earlier value is shown relative to it, so a line that started near zero (level 1, the first seconds of played time) no longer flattens the others. A line whose last value is 0 is not drawn and is named below the chart. The lines move with every new scan, because the newest value is always 100.
