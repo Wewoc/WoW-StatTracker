@@ -20,6 +20,8 @@
 # their scans in the file are checked but not stored, and a line names them.
 # A client that names no realm (WoW Forever) writes "Name-" where it wrote "Name-Realm": main files the old scans under the new key first (importer.key_aliases,
 # a copy of the database in backups/merge/, importer.fold_chars) when both keys carry the same surname; the file's old entries are mapped the same way.
+# The play sessions of the addon variable StatTrackerSessions (if the file has it) are stored after the scans (importer.import_sessions, the same key mapping and
+# the same blacklist); they are an extra: a problem with them is a warning line, never a reason to stop.
 #
 # Usage:
 #     python stat_parser.py --input PATH\StatTracker.lua [--db FILE] [--output FILE] [--history-dir DIR]
@@ -29,6 +31,7 @@
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from core import config, paths
@@ -90,6 +93,32 @@ def read_skip(text):
         return [], [t("parse_warn_skip", error=exc)]
 
 
+def session_lines(result):
+    """The lines about the play sessions of the file (importer.SessionsResult): a count line, a warning for what was unusable or not read; none when the
+    file has no sessions variable or nothing came of it. The sessions are an extra, so every problem here is a warning and never stops the import."""
+    if result.status == "too_new":
+        return [t("parse_warn_sessions_too_new", found=result.detail, known=importer.SESSIONS_VERSION)]
+    if result.status == "invalid":
+        return [t("parse_warn_sessions_invalid")]
+    if result.status == "error":
+        return [t("parse_warn_sessions_failed", error=result.detail)]
+    lines = []
+    if result.status == "ok":
+        if result.new + result.updated + result.unchanged:
+            lines.append(t("parse_out_sessions", new=result.new, updated=result.updated, unchanged=result.unchanged))
+        if result.skipped or result.parts:
+            lines.append(t("parse_warn_sessions_skipped", records=result.skipped, parts=result.parts))
+        gap = importer.session_gap(result)
+        if gap:
+            try:        # the times are whole numbers up to what SQLite holds: one that no calendar has is no reason to stop (no note then)
+                stop, start = (datetime.fromtimestamp(at).strftime(importer.SCAN_TIME_FORMAT) for at in gap[1:])
+            except (OverflowError, OSError, ValueError):
+                stop = None
+            if stop:
+                lines.append(t("parse_note_sessions_gap", days=gap[0], stop=stop, start=start))
+    return lines
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--input", help="path to StatTracker.lua (SavedVariables)")
@@ -135,7 +164,8 @@ def main(argv=None):
                                  pairs=", ".join(f"{old} -> {key}" for old, key in folds.items())))
         before = importer.last_scan_times(conn)
         new, skipped, changed = importer.import_data(conn, parsed["StatTrackerDB"], skip, aliases)
-        changed = list(dict.fromkeys([*changed, *folds.values()]))     # the page of a character that got older scans is written again
+        sessions = importer.import_sessions(conn, parsed.get("StatTrackerSessions"), skip, aliases)      # the play sessions: an extra, after the scans
+        changed = list(dict.fromkeys([*changed, *folds.values(), *sessions.touched]))     # the page of a character that got older scans or a new session is written again
         fixed = importer.refresh_numbers(conn)
         payload, lines = outputs.build_outputs(conn, a.output, changed, a.history_dir, a.icons_dir, a.game_dir, a.product, top5=tiles, rules=rules)
         lines = lines + outputs.remove_merged_pages(a.history_dir, aliases, payload)     # the page of an old key goes once the character has its own
@@ -144,6 +174,8 @@ def main(argv=None):
 
     print(t("parse_out_source", path=src))
     print(t("parse_out_scans", new=new, skipped=skipped))
+    for line in session_lines(sessions):
+        print(line)
     if fixed:
         print(t("parse_out_numbers", count=fixed))
     print(t("parse_out_db", path=a.db))

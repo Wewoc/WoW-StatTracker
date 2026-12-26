@@ -5,6 +5,7 @@
 import base64
 import hashlib
 import sqlite3
+from datetime import datetime
 
 import pytest
 
@@ -335,3 +336,67 @@ def test_reading_the_icons_leaves_the_database_alone(tmp_path):
     put_icon(tmp_path / "icons", 1001)
     payload_with_icons(db, tmp_path / "icons")
     assert digest(db) == before
+
+
+# ---------------------------------------------------------------- the play sessions of a character (schema 5)
+SESSION_AT = 1794501092                       # an epoch; the page text is the local time of it
+
+
+def session_text(epoch):
+    return datetime.fromtimestamp(epoch).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def with_sessions(path, *records):
+    conn = db_schema.init_db(path)
+    importer.import_sessions(conn, {"version": 1, "sessions": {i: r for i, r in enumerate(records, 1)}})
+    conn.close()
+    return path
+
+
+def session(key=KEY, start=SESSION_AT, stop=SESSION_AT + 600, **more):
+    return {"key": key, "start": start, "stop": stop, **more}
+
+
+def two_scans(tmp_path):
+    return make_db(tmp_path / "x.db", [scan("2026-10-01 10:00:00", {1: "1"}), scan("2026-10-02 10:00:00", {1: "2"})])
+
+
+def test_a_character_without_sessions_has_no_sessions_field(tmp_path):
+    assert "sessions" not in history(two_scans(tmp_path))
+
+
+def test_the_sessions_come_oldest_first_with_the_times_as_text_and_the_money_as_stored(tmp_path):
+    db = two_scans(tmp_path)
+    with_sessions(db, session(start=SESSION_AT + 5000, stop=SESSION_AT + 6000, money={"start": 700, "stop": 900, "gained": 400, "spent": 200}),
+                  session(money={"start": 100, "stop": 700}),
+                  session(key="Bob-Realm", start=SESSION_AT + 10, stop=SESSION_AT + 20, money={"start": 5, "stop": 6}))
+    before = digest(db)
+    got = history(db)["sessions"]
+    assert got == [
+        {"start": session_text(SESSION_AT), "stop": session_text(SESSION_AT + 600), "money_start": 100, "money_stop": 700, "gained": None, "spent": None},
+        {"start": session_text(SESSION_AT + 5000), "stop": session_text(SESSION_AT + 6000), "money_start": 700, "money_stop": 900, "gained": 400, "spent": 200}]
+    assert digest(db) == before                                              # reading never writes
+
+
+def test_what_the_addon_did_not_know_stays_none_and_is_never_0(tmp_path):
+    db = with_sessions(two_scans(tmp_path), session())
+    assert history(db)["sessions"] == [{"start": session_text(SESSION_AT), "stop": session_text(SESSION_AT + 600),
+                                        "money_start": None, "money_stop": None, "gained": None, "spent": None}]
+
+
+def test_a_session_whose_time_no_calendar_has_is_left_out_alone(tmp_path):
+    db = with_sessions(two_scans(tmp_path), session(), session(start=2 ** 62, stop=2 ** 62 + 5))
+    assert [s["start"] for s in history(db)["sessions"]] == [session_text(SESSION_AT)]
+
+
+def test_a_character_whose_only_sessions_have_no_calendar_time_has_no_sessions_field(tmp_path):
+    assert "sessions" not in history(with_sessions(two_scans(tmp_path), session(start=2 ** 62, stop=2 ** 62 + 5)))
+
+
+def test_a_database_before_schema_5_gives_a_history_without_sessions(tmp_path):
+    db = with_sessions(two_scans(tmp_path), session())
+    conn = sqlite3.connect(db)
+    conn.executescript("DROP TABLE session_stats; DROP TABLE sessions;")
+    conn.commit()
+    conn.close()
+    assert "sessions" not in history(db) and history(db)["level"] == [80, 80]

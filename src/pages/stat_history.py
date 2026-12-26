@@ -8,7 +8,8 @@
 # Reads the statistics database, never writes it: open_readonly() opens it read-only (no
 # init_db, so no backup, no migration, no new file) after db_schema.check_schema. Raw values
 # as stored (value_num), no rates, no reset detection, no smoothing. Since schema 3 it also hands
-# over the specialization, item level and equipped items of every scan (scan_gear), as stored.
+# over the specialization, item level and equipped items of every scan (scan_gear), as stored; since schema 5 also the play sessions of
+# the character (sessions: times and money, as stored), from which the page draws the balance and the gross income and expense.
 # write_page() puts the data and the pinned plotly.js (plotly_asset) into history.html and
 # writes that one file; write_pages() decides which characters need a new page (a new scan, no
 # page yet, or pages from another program version) and deletes the page of a character kept off the output by the rules (char_rules;
@@ -48,6 +49,8 @@ PAGE_PREFIX = "history-"                        # file names: history-<name>-<ha
 NAME_PART_MAX = 40
 GENERATOR_FILE = ".generator"                   # in the pages folder: the program version that wrote the pages
 MIN_SCANS = 2                                   # a character needs this many scans to get a page
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"               # the text of a scan time; the times of the sessions (epochs) are written the same way
+SESSION_COLUMNS = ("started_at", "stopped_at", "money_start", "money_stop", "money_gained", "money_spent")      # sessions.* since schema 5
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ICON_URI_PREFIX = "data:image/png;base64,"
@@ -111,6 +114,31 @@ def _gear_history(conn, char_key, scans, position, spec):
     return entries if any(entries) else None
 
 
+def _time_text(epoch):
+    """A session time (epoch seconds, as the addon wrote it) as the text of a scan time, in local time. Raises OverflowError, OSError or ValueError for a
+    number no calendar has."""
+    return datetime.fromtimestamp(epoch).strftime(TIME_FORMAT)
+
+
+def _sessions_history(conn, char_key):
+    """The play sessions of one character, oldest first, as [{start, stop, money_start, money_stop, gained, spent}, ...] (times as the text of a scan
+    time, money in copper as stored, None where the addon did not know it), or None if the database has no such part (before schema 5) or no
+    session of this character. A session whose time no calendar has is left out alone."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
+    if not set(SESSION_COLUMNS) <= have:
+        return None
+    found = []
+    for started, stopped, money_start, money_stop, gained, spent in conn.execute(
+            f"SELECT {', '.join(SESSION_COLUMNS)} FROM sessions WHERE char_key=? ORDER BY started_at, session_id", (char_key,)):
+        try:
+            start, stop = _time_text(started), _time_text(stopped)
+        except (OverflowError, OSError, ValueError):
+            continue
+        found.append({"start": start, "stop": stop, "money_start": money_start, "money_stop": money_stop,
+                      "gained": gained, "spent": spent})
+    return found or None
+
+
 def build_history(conn, char_key):
     """The history of one character, or None if the database has no scan of it:
         {"char":  {key, class, level, faction, class_file, race, race_file}   latest scan; the race
@@ -127,6 +155,10 @@ def build_history(conn, char_key):
                                                         with the items by slot (the shirt included); None for a
                                                         scan without such data, and as a whole where the database
                                                         has no such part (before schema 3) or no scan has any
+         "sessions": [{start, stop, money_start, money_stop, gained, spent}, ...]   only if the character has sessions (schema 5): one per
+                                                        play session, oldest first, the times as the text of a scan time (local time), the
+                                                        money in copper as stored (gained and spent: gross, None for a session the addon did
+                                                        not count); the page draws the balance and the gross income and expense from it
     Only statistics with at least one number for this character are listed. unit is "seconds" for
     played time, "gold" if every number came from a coin text, otherwise "number". Names of the played
     time statistics are in the current language."""
@@ -160,12 +192,14 @@ def build_history(conn, char_key):
     stats = [{"id": sid, "name": defs[sid][0], "cat": defs[sid][1], "unit": _unit(sid, all_coin[sid]), "v": v}
              for sid, v in values.items()]
     stats.sort(key=lambda s: (s["cat"], s["name"]))
+    sessions = _sessions_history(conn, char_key)
     return {"char": {"key": char_key, "label": char_names.display(char_key, latest.get(SURNAME_COLUMN)), "class": latest["class"], "level": latest["level"],
                      "faction": latest["faction"], **{c: latest.get(c) for c in RACE_COLUMNS}},
             "scans": [row[1] for row in scans],
             "level": [row[3] for row in scans],
             "stats": stats,
-            "gear": _gear_history(conn, char_key, scans, position, spec)}
+            "gear": _gear_history(conn, char_key, scans, position, spec),
+            **({"sessions": sessions} if sessions else {})}
 
 
 def icon_ids(gear):

@@ -113,6 +113,7 @@
     <div class="note" id="skipped" hidden></div>
     <div class="note" id="oneScan" hidden></div>
     <div class="note" id="ilvlNote" hidden></div>
+    <div class="note" id="sessionsNote" hidden></div>
   </div>
 </div>
 <div class="note" id="note"></div>
@@ -181,6 +182,24 @@ function init() {
     const v = (DATA.gear || []).map(g => (g ? g[field] : null));
     if (v.some(isNum)) ALL.push({id: field, name: name || "", cat: UI.hist_level_cat || "", unit: "number", v: v});
   });
+  // The play sessions (DATA.sessions, since schema 5): the gold balance and the gross income and expense of each session. Their points lie at the
+  // times of the sessions, not of the scans, so these lines carry an x of their own (the others use DATA.scans). A value the addon did not know
+  // leaves out its point: nothing is filled in, nothing is 0. The balance joins the amounts at the start and at the end of every session.
+  const sessions = DATA.sessions || [];
+  if (sessions.length) {
+    const cat = UI.hist_sessions_cat || "";
+    const balance = {x: [], v: []};
+    sessions.forEach(s => {
+      if (isNum(s.money_start)) { balance.x.push(s.start); balance.v.push(s.money_start); }
+      if (isNum(s.money_stop)) { balance.x.push(s.stop); balance.v.push(s.money_stop); }
+    });
+    if (balance.v.length) ALL.push({id: "balance", name: UI.hist_balance || "", cat: cat, unit: "gold", x: balance.x, v: balance.v, sessions: true});
+    [["gained", UI.hist_gained], ["spent", UI.hist_spent]].forEach(([field, name]) => {
+      const x = [], v = [];
+      sessions.forEach(s => { if (isNum(s[field])) { x.push(s.stop); v.push(s[field]); } });
+      if (v.length) ALL.push({id: field, name: name || "", cat: cat, unit: "gold", x: x, v: v, sessions: true, dots: true});
+    });
+  }
   ALL = ALL.concat(DATA.stats);
   ALL.forEach(s => BY_ID.set(s.id, s));
 
@@ -280,6 +299,8 @@ function renderChart() {
   const picked = [...chosen].map(id => BY_ID.get(id)).filter(Boolean);
   renderChips(picked);
   $("ilvlNote").hidden = !chosen.has("ilvl_total");   // what "overall" means, only while that line is drawn
+  $("sessionsNote").textContent = UI.hist_sessions_note || "";
+  $("sessionsNote").hidden = !picked.some(s => s.sessions);   // what the lines of the sessions are, only while one is drawn
   const mode = $("mode").value;                  // "abs", "index" (first value = 100) or "index_last" (last value = 100)
   const index = mode === "index" || mode === "index_last";
   const skipped = [];
@@ -294,10 +315,10 @@ function renderChart() {
       y = vals.map(x => (isNum(x) ? x / base * 100 : null));
     }
     traces.push({
-      x: DATA.scans, y: y, name: s.name, mode: "lines+markers", connectgaps: false,
-      line: {color: COLORS[i % COLORS.length], width: 2}, marker: {size: 6},
+      x: s.x || DATA.scans, y: y, name: s.name, mode: s.dots ? "markers" : "lines+markers", connectgaps: false,   // the income and expense of a session are single points
+      line: {color: COLORS[i % COLORS.length], width: 2}, marker: {size: s.dots ? 8 : 6, color: COLORS[i % COLORS.length]},
       customdata: vals.map(x => (isNum(x) ? valueText(s, x) : "")),
-      hovertemplate: "%{customdata}<extra>%{fullData.name}</extra>"
+      hovertemplate: (s.x ? "%{x|%Y-%m-%d %H:%M}<br>" : "") + "%{customdata}<extra>%{fullData.name}</extra>"
     });
   });
 
@@ -319,7 +340,7 @@ function renderChart() {
   chart.hidden = false;
   Plotly.react(chart, traces, {
     paper_bgcolor: css("--panel"), plot_bgcolor: css("--field"), font: {color: css("--fg")},
-    margin: {l: 64, r: 24, t: 16, b: 48}, height: 480, hovermode: "x unified",
+    margin: {l: 64, r: 24, t: 16, b: 48}, height: 480, hovermode: picked.some(s => s.x) ? "closest" : "x unified",   // lines at other times than the scans cannot share one hover
     legend: {orientation: "h", y: -0.2},
     xaxis: {type: "date", gridcolor: css("--line"), hoverformat: "%Y-%m-%d %H:%M",
             tickformatstops: DATE_TICKS,   // numbers only: Plotly would name the months in English on every page

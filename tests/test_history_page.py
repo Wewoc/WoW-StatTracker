@@ -262,3 +262,26 @@ def test_the_template_shows_an_icon_only_from_the_page_data_and_checks_its_shape
                 "data:image/png;base64,AA\n", "javascript:alert(1)", "https://example.test/a.png", "data:image/png;base64,",
                 "data:image/png,AAAA", good + ")"):
         assert not pattern.fullmatch(bad), bad
+
+
+def test_the_sessions_reach_the_page_data_and_the_template_draws_them_at_their_own_times(tmp_path):
+    conn = db_schema.init_db(tmp_path / "ses.db")
+    for at in ("2026-10-01 10:00:00", "2026-10-02 10:00:00"):
+        importer.import_data(conn, {"meta": META, "chars": {KEY: {"scannedAt": at, "scannedEpoch": 1, "class": "Mage", "level": 80,
+                                                                  "faction": "Alliance", "stats": {1: "1"}}}})
+    importer.import_sessions(conn, {"version": 1, "sessions": {1: {"key": KEY, "start": 1794501092, "stop": 1794501692,
+                                                                   "money": {"start": 100, "stop": 700, "gained": 800, "spent": 200}}}})
+    conn.close()
+    ro = stat_history.open_readonly(tmp_path / "ses.db")
+    try:
+        p = stat_history.build_page_payload(ro, KEY)
+    finally:
+        ro.close()
+    assert [(s["money_start"], s["money_stop"], s["gained"], s["spent"]) for s in p["sessions"]] == [(100, 700, 800, 200)]
+    template = (SRC / stat_history.PAGE_TEMPLATE).read_text(encoding="utf-8")
+    for field in ("DATA.sessions || []", "s.money_start", "s.money_stop", '["gained", UI.hist_gained]', '["spent", UI.hist_spent]',
+                  'id="sessionsNote"', '$("sessionsNote")', "UI.hist_sessions_note"):
+        assert field in template, field                                          # what the template reads
+    assert "x: s.x || DATA.scans" in template                                    # the lines of the sessions lie at the times of the sessions
+    for key in ("html_hist_sessions_cat", "html_hist_balance", "html_hist_gained", "html_hist_spent", "html_hist_sessions_note"):
+        assert key[5:] in p["ui"] and i18n.raw(key, "de") and i18n.raw(key, "en"), key

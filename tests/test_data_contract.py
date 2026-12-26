@@ -536,9 +536,9 @@ def test_a_value_the_reader_cannot_read_in_the_second_variable_stops_the_whole_i
 
 
 # ------------------------------------------------------------------ a third variable in the file (StatTrackerSessions, addon 0.3.0)
-# The addon writes one record per play session into its own variable StatTrackerSessions. The program ignores it for now (the import of the
-# sessions comes with a later version), so it must not change the import; and as with every variable of the file an unreadable value in it
-# stops the whole import: the addon must never write inf or nan (the last test pins that).
+# The addon writes one record per play session into its own variable StatTrackerSessions. The import of the sessions (schema 5, importer.import_sessions,
+# tests/test_sessions_import.py) adds rows to its own tables only: the scans, statistic values and definitions stay exactly what they are without the variable.
+# As with every variable of the file an unreadable value in it stops the whole import: the addon must never write inf or nan (the last test pins that).
 SESSIONS_TEXT = ('StatTrackerSessions = { ["version"] = 1, ["sessions"] = { { ["key"] = "Alice-Realm", ["start"] = 1794501092, '
                  '["stop"] = 1794504692, ["afk"] = 230, ["playedTotal"] = 3800.5, ["playedEstimate"] = true, '
                  '["money"] = { ["start"] = 5000, ["stop"] = 7000, ["gained"] = 2600, ["spent"] = 600 }, '

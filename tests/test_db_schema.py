@@ -5,6 +5,7 @@
 # program is refused untouched, and a migration is all or nothing.
 
 import hashlib
+import shutil
 import sqlite3
 
 import pytest
@@ -178,11 +179,85 @@ def layout(path):
 
 
 NEW_TABLES = ["rep_defs", "scan_gear", "scan_reputation"]
+V5_TABLES = ["session_stats", "sessions"]
 
 
-def test_a_new_database_has_the_tables_of_schema_3(tmp_path):
+def test_a_new_database_has_the_tables_of_schema_3_and_5(tmp_path):
     db_schema.init_db(tmp_path / "new.db").close()
-    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES])
+    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES])
+
+
+def make_v4(path, monkeypatch):
+    """A database of schema 4 with one scan: a database of schema 0 taken through the steps up to 4 (the step to 5 is held back).
+    The copy that this makes is removed again, so a test sees only the copy of its own step."""
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 4)
+        make_v01(path)
+        db_schema.init_db(path).close()
+    shutil.rmtree(path.parent / "backups")
+    assert version(path) == 4
+    return path
+
+
+def test_a_schema_4_database_has_exactly_the_layout_of_a_new_one_after_the_step(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    old = make_v4(tmp_path / "old.db", monkeypatch)
+    assert not set(V5_TABLES) & set(layout(old))
+    db_schema.init_db(old).close()
+    assert layout(old) == layout(tmp_path / "new.db")
+
+
+def test_schema_4_gets_the_session_tables_empty_and_every_scan_stays(tmp_path, monkeypatch):
+    db = make_v4(tmp_path / "v4.db", monkeypatch)
+    conn = sqlite3.connect(db)
+    scans_before = conn.execute("SELECT * FROM scans").fetchall()
+    conn.close()
+    before = rows(db)
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION == 5 and rows(db) == before
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT * FROM scans").fetchall() == scans_before and scans_before        # the scan is untouched (and the fixture holds one)
+    assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V5_TABLES] == [0, 0]
+    conn.close()
+    (copy,) = migration_copies(tmp_path)                                  # the copy holds the state before
+    assert copy.name.endswith(".pre-v5.bak") and version(copy) == 4
+    assert not set(V5_TABLES) & set(layout(copy))
+
+
+def test_a_failing_step_to_schema_5_leaves_the_database_at_schema_4(tmp_path, monkeypatch):
+    db = make_v4(tmp_path / "v4.db", monkeypatch)
+    before = layout(db)
+    monkeypatch.setattr(db_schema, "TABLES_V5", (*db_schema.TABLES_V5[:1], "CREATE TABLE broken ("))
+    with pytest.raises(sqlite3.OperationalError):
+        db_schema.init_db(db)
+    assert version(db) == 4 and layout(db) == before                      # the first table was rolled back with it
+    assert migration_copies(tmp_path)                                     # the copy before the step stays
+
+
+def test_the_session_tables_hold_what_the_import_needs(tmp_path):
+    """The rules of the layout that the import of the sessions relies on: one row per character and start, an update in place keeps the
+    session id (the statistics hang on it), everything but the key and the times may be unknown (NULL, never 0)."""
+    conn = db_schema.init_db(tmp_path / "new.db")
+    conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', 100, 160)")
+    (first,) = conn.execute("SELECT session_id FROM sessions").fetchone()
+    assert conn.execute("SELECT sampled_at, afk_seconds, played_total, played_estimate, money_start, money_stop, "
+                        "money_gained, money_spent FROM sessions").fetchone() == (None,) * 8
+    conn.execute("INSERT INTO session_stats(session_id, stat_id) VALUES (?, 107)", (first,))
+    assert conn.execute("SELECT start_value, stop_value FROM session_stats").fetchone() == (None, None)
+    conn.execute("INSERT INTO session_stats(session_id, stat_id, start_value, stop_value) VALUES (?, 1487, 5, 9)", (first,))
+    assert conn.execute("SELECT COUNT(*) FROM session_stats WHERE session_id = ?", (first,)).fetchone()[0] == 2      # several statistics per session
+    with pytest.raises(sqlite3.IntegrityError):                           # the same character and start is the same session
+        conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', 100, 200)")
+    with pytest.raises(sqlite3.IntegrityError):                           # one row per statistic and session
+        conn.execute("INSERT INTO session_stats(session_id, stat_id) VALUES (?, 107)", (first,))
+    with pytest.raises(sqlite3.IntegrityError):                           # key and times are never unknown
+        conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', NULL, 5)")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', 300, NULL)")
+    conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', 100, 200) "
+                 "ON CONFLICT(char_key, started_at) DO UPDATE SET stopped_at = excluded.stopped_at")
+    assert conn.execute("SELECT session_id, stopped_at FROM sessions").fetchall() == [(first, 200)]      # updated in place, same id
+    conn.close()
 
 
 @pytest.mark.parametrize("start", ["v0", "v1", "v2"])

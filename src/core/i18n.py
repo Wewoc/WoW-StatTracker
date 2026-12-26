@@ -526,6 +526,28 @@ _STRINGS = {
     "parse_err_no_db_var": {"de": "FEHLER: StatTrackerDB nicht in der Datei.", "en": "ERROR: StatTrackerDB not in the file."},
     "parse_out_source": {"de": "Quelle:   {path}", "en": "Source:   {path}"},
     "parse_out_scans": {"de": "Scans:    {new} neu, {skipped} bereits in der DB", "en": "Scans:    {new} new, {skipped} already in the DB"},
+    "parse_out_sessions": {"de": "Sitzungen: {new} neu, {updated} aktualisiert, {unchanged} unverändert",
+                           "en": "Sessions: {new} new, {updated} updated, {unchanged} unchanged"},
+    "parse_warn_sessions_skipped": {
+        "de": "WARNUNG: Sitzungen: {records} Einträge der Datei sind keine Sitzung und {parts} Angaben darin sind unbrauchbar; sie wurden übersprungen beziehungsweise als unbekannt gespeichert.",
+        "en": "WARNING: sessions: {records} entries of the file are no session and {parts} values in them are unusable; they were skipped or stored as unknown.",
+    },
+    "parse_warn_sessions_too_new": {
+        "de": "WARNUNG: Die Sitzungen in der Datei haben die Version {found}, dieses Programm kennt {known}: sie wurden nicht eingelesen (die Scans schon). Bitte das Programm aktualisieren.",
+        "en": "WARNING: the sessions in the file have version {found}, this program knows {known}: they were not imported (the scans were). Please update the program.",
+    },
+    "parse_warn_sessions_invalid": {
+        "de": "WARNUNG: Die Sitzungen in der Datei haben nicht die erwartete Form: sie wurden nicht eingelesen (die Scans schon).",
+        "en": "WARNING: the sessions in the file do not have the expected form: they were not imported (the scans were).",
+    },
+    "parse_warn_sessions_failed": {
+        "de": "WARNUNG: Die Sitzungen konnten nicht gespeichert werden ({error}); die Scans sind gespeichert.",
+        "en": "WARNING: the sessions could not be stored ({error}); the scans are stored.",
+    },
+    "parse_note_sessions_gap": {
+        "de": "Hinweis:  Zwischen dem Ende der letzten gespeicherten Sitzung ({stop}) und dem Beginn der ältesten Sitzung in der Datei ({start}) liegen {days} Tage. Sitzungen dazwischen können fehlen: das Addon behält nur die letzten 200 Sitzungen des Accounts - am besten regelmäßig einlesen.",
+        "en": "Note:     {days} days lie between the end of the last stored session ({stop}) and the start of the oldest session in the file ({start}). Sessions in between may be missing: the addon keeps only the latest 200 sessions of the account - best import regularly.",
+    },
     "parse_note_no_new": {
         "de": "Hinweis:  Nichts Neues - der neueste Scan in der Datei ist vom {at} ({days} Tage alt). WoW schreibt die Datei erst bei /reload oder Abmelden.",
         "en": "Note:     Nothing new - the newest scan in the file is from {at} ({days} days old). WoW writes the file only on /reload or logout.",
@@ -700,6 +722,24 @@ _STRINGS = {
               "Total = sum of counters / sum of hours, leaving out characters with less than {hours} h played. "
               "“--” for deaths and honorable kills counts as 0.",
     },
+    "html_sessions_title": {"de": "Sitzungen", "en": "Sessions"},
+    "html_sessions_col_char": {"de": "Charakter", "en": "Character"},
+    "html_sessions_col_count": {"de": "Sitzungen", "en": "Sessions"},
+    "html_sessions_col_avg": {"de": "Ø Dauer", "en": "Avg. duration"},
+    "html_sessions_col_total": {"de": "Gesamtdauer", "en": "Total duration"},
+    "html_sessions_col_last": {"de": "Letzte Sitzung", "en": "Latest session"},
+    "html_sessions_total": {"de": "Gesamt", "en": "Total"},
+    "html_sessions_hm": {"de": "{h}\u00a0Std. {m}\u00a0Min.", "en": "{h}\u00a0h {m}\u00a0min"},
+    "html_sessions_ms": {"de": "{m}\u00a0Min. {s}\u00a0s", "en": "{m}\u00a0min {s}\u00a0s"},
+    "html_sessions_s": {"de": "{s}\u00a0s", "en": "{s}\u00a0s"},
+    "html_sessions_note": {
+        "de": "Eine Sitzung läuft vom Login bis zum Abmelden; /reload setzt sie fort, kurze Pausen werden nicht zusammengelegt. "
+              "Dauer = Ende minus Start (AFK zählt mit). Letzte Sitzung: Dauer und Gold-Änderung. "
+              "Aufgezeichnet ab Addon 0.3.0; die Datei entsteht erst bei /reload oder Abmelden, und das Addon behält nur die letzten 200 Sitzungen des Accounts.",
+        "en": "A session runs from login to logout; /reload continues it, short pauses are not joined. "
+              "Duration = end minus start (AFK counts). Latest session: duration and change of gold. "
+              "Recorded since addon 0.3.0; the file is written at /reload or logout only, and the addon keeps just the latest 200 sessions of the account.",
+    },
     "html_groups_title": {"de": "Gruppen", "en": "Groups"},
     "html_groups_by": {"de": "Gruppieren nach", "en": "Group by"},
     "html_groups_by_class": {"de": "Klasse", "en": "Class"},
@@ -804,6 +844,19 @@ _STRINGS = {
         "en": "Item level: “equipped” is the average of what the character is wearing right now. “Overall” takes the best "
               "piece for each slot among everything the character carries (worn or in the bags), so it is higher when a "
               "better piece is waiting there.",
+    },
+    "html_hist_sessions_cat": {"de": "Sitzungen", "en": "Sessions"},
+    "html_hist_balance": {"de": "Kontostand (Gold)", "en": "Gold balance"},
+    "html_hist_gained": {"de": "Eingenommen je Sitzung (Gold, brutto)", "en": "Gold received per session (gross)"},
+    "html_hist_spent": {"de": "Ausgegeben je Sitzung (Gold, brutto)", "en": "Gold spent per session (gross)"},
+    "html_hist_sessions_note": {
+        "de": "Sitzungen: Der Kontostand ist der Stand zu Beginn und am Ende jeder Sitzung. Die Linie verbindet nur diese gemessenen "
+              "Punkte; zwischen zwei Sitzungen kann sich der Stand geändert haben. „Eingenommen“ und „ausgegeben“ sind brutto: "
+              "jede Änderung zählt (auch Gold, das zur Bank oder von ihr bewegt wird); eine Sitzung, die das Addon nicht gezählt hat "
+              "(Addon vor 0.3.1), hat dort keinen Punkt.",
+        "en": "Sessions: the balance is the amount at the start and at the end of each session. The line only joins these measured "
+              "points; the amount may have changed between two sessions. “Received” and “spent” are gross: every change counts "
+              "(also gold moved to or from a bank); a session the addon did not count (addon before 0.3.1) has no point there.",
     },
     "html_hist_gear_title": {"de": "Charakter", "en": "Character"},
     "html_hist_gear_ilvl": {

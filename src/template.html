@@ -47,6 +47,7 @@
   .rwrap { overflow: auto; max-height: 50vh; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; }
   .rwrap th { cursor: default; }
   tr.total td { font-weight: 700; background: var(--head); }
+  #sest td.num { white-space: nowrap; }   /* date, time and durations of the Sessions block stay on one line */
   .note { color: var(--dim); font-size: .78rem; margin-top: 6px; }
   .gbar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
   .gbar .lbl { color: var(--dim); font-size: .8rem; }
@@ -84,6 +85,7 @@
 
 <div data-slot="10"></div>
 <div data-slot="1"></div>
+<div data-slot="11"></div>
 <div data-slot="2"></div>
 <div data-slot="3"></div>
 <div data-slot="4"></div>

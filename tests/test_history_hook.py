@@ -60,9 +60,9 @@ class Run:
         self.history = tmp_path / "history"
         self.html = tmp_path / "stats.html"
 
-    def __call__(self, *scans, history=True):
+    def __call__(self, *scans, history=True, extra=""):
         sv = self.dir / "StatTracker.lua"
-        sv.write_text(lua(*scans), encoding="utf-8")
+        sv.write_text(lua(*scans) + extra, encoding="utf-8")
         args = ["--input", str(sv), "--db", str(self.dir / "x.db"), "--output", str(self.html)]
         if history:
             args += ["--history-dir", str(self.history)]
@@ -308,3 +308,50 @@ def test_a_missing_database_is_not_created_by_making_the_outputs(run):
     with pytest.raises(sqlite3.OperationalError):
         outputs.rebuild_outputs(run.dir / "none.db", run.html)
     assert not (run.dir / "none.db").exists() and not run.html.exists()
+
+
+# ---------------------------------------------------------------- a play session writes the page of its character again (a session comes without a new scan)
+def sessions_var(*spans, key=A):
+    records = ", ".join(f'{{ ["key"] = "{key}", ["start"] = {start}, ["stop"] = {stop}, ["money"] = {{ ["start"] = 100, ["stop"] = 700 }} }}' for start, stop in spans)
+    return f'StatTrackerSessions = {{ ["version"] = 1, ["sessions"] = {{ {records} }} }}\n'
+
+
+def page_data(path):
+    page = path.read_text(encoding="utf-8")
+    return json.loads(next(l for l in page.splitlines() if l.startswith("const DATA = "))[len("const DATA = "):].rstrip(";"))
+
+
+def test_a_new_session_without_a_new_scan_writes_the_page_of_its_character_again(run, capsys):
+    run((A, "2026-10-01 10:00:00", "10"), (B, "2026-10-01 11:00:00", "1"))
+    run((A, "2026-10-02 10:00:00", "20"), (B, "2026-10-02 11:00:00", "2"))
+    run.age_pages()
+    capsys.readouterr()
+    run((A, "2026-10-02 10:00:00", "20"), (B, "2026-10-02 11:00:00", "2"), extra=sessions_var((1794501092, 1794501692)))      # no new scan, one new session of A
+    assert run.untouched(B) and not run.untouched(A)
+    assert "History:  1 written" in capsys.readouterr().out
+    assert [s["money_stop"] for s in page_data(run.page(A))["sessions"]] == [700] and "sessions" not in page_data(run.page(B))
+
+
+def test_the_same_session_again_leaves_the_page_alone_and_a_grown_one_writes_it(run):
+    run((A, "2026-10-01 10:00:00", "10"))
+    run((A, "2026-10-02 10:00:00", "20"), extra=sessions_var((1794501092, 1794501692)))
+    run.age_pages()
+    run((A, "2026-10-02 10:00:00", "20"), extra=sessions_var((1794501092, 1794501692)))
+    assert run.untouched(A)
+    run((A, "2026-10-02 10:00:00", "20"), extra=sessions_var((1794501092, 1794501999)))                         # the session grew
+    assert not run.untouched(A)
+
+
+def test_a_session_of_a_character_with_one_scan_gets_no_page(run):
+    run((A, "2026-10-01 10:00:00", "10"), extra=sessions_var((1794501092, 1794501692)))
+    assert run.pages() == []
+
+
+def test_a_session_of_a_deleted_character_writes_no_page(run):
+    run((A, "2026-10-01 10:00:00", "10"))
+    run((A, "2026-10-02 10:00:00", "20"))
+    run.age_pages()
+    sv = run.dir / "StatTracker.lua"
+    sv.write_text(lua((A, "2026-10-02 10:00:00", "20")) + sessions_var((1794501092, 1794501692)), encoding="utf-8")
+    stat_parser.main(["--input", str(sv), "--db", str(run.dir / "x.db"), "--output", str(run.html), "--history-dir", str(run.history), "--skip", json.dumps([A])])
+    assert run.untouched(A)

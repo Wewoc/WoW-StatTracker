@@ -18,10 +18,11 @@ from store import db_backup
 # Schema version of the statistics database, kept in SQLite's PRAGMA user_version.
 # 0 = no number written yet (databases of v0.1.x), 1 = the same layout, 2 = the layout below
 # (scans gained class_file, race, race_file), 3 = the layout below (scans gained the specialization and item level,
-# new tables scan_gear, rep_defs, scan_reputation), 4 = scans gained the surname (the optional last name of a character, data contract 5). Changing the layout means a new entry in
+# new tables scan_gear, rep_defs, scan_reputation), 4 = scans gained the surname (the optional last name of a character, data contract 5),
+# 5 = new tables sessions and session_stats (the play sessions of the addon variable StatTrackerSessions). Changing the layout means a new entry in
 # MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _migrate_0_to_1(conn):
@@ -109,7 +110,43 @@ def _migrate_3_to_4(conn):
         conn.execute(f"ALTER TABLE scans ADD COLUMN {column} {kind}")
 
 
-MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4}      # target version -> step from the version before
+# What schema 5 adds: the play sessions of the addon (one definition for a new file and for the migration, like TABLES_V3). A session is
+# identified by its character key and its start (epoch seconds); the import updates a session in place while it grows (a /reload goes on with
+# the same one), so the table has a surrogate key like scans and the per-statistic start and stop values hang on it. Every value except the key
+# and the times is NULL when the addon did not know it: unknown is never 0.
+TABLES_V5 = (
+    """CREATE TABLE IF NOT EXISTS sessions (
+            session_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            char_key        TEXT NOT NULL,
+            started_at      INTEGER NOT NULL,
+            stopped_at      INTEGER NOT NULL,
+            sampled_at      INTEGER,
+            afk_seconds     REAL,
+            played_total    REAL,
+            played_estimate INTEGER,
+            money_start     INTEGER,
+            money_stop      INTEGER,
+            money_gained    INTEGER,
+            money_spent     INTEGER,
+            UNIQUE (char_key, started_at)
+        )""",
+    """CREATE TABLE IF NOT EXISTS session_stats (
+            session_id  INTEGER NOT NULL REFERENCES sessions(session_id),
+            stat_id     INTEGER NOT NULL,
+            start_value INTEGER,
+            stop_value  INTEGER,
+            PRIMARY KEY (session_id, stat_id)
+        )""",
+)
+
+
+def _migrate_4_to_5(conn):
+    """Schema 5 adds the tables of the play sessions. They start empty: the sessions come with the next import of a file that has them."""
+    for statement in TABLES_V5:
+        conn.execute(statement)
+
+
+MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -140,6 +177,7 @@ SCHEMA_SQL = """
 SCHEMA_SQL = SCHEMA_SQL.replace("{scan_columns_v3}", "".join(f"            {c} {k},\n" for c, k in SCAN_COLUMNS_V3))
 SCHEMA_SQL = SCHEMA_SQL.replace("{scan_columns_v4}", "".join(f"            {c} {k},\n" for c, k in SCAN_COLUMNS_V4))
 SCHEMA_SQL += ";\n".join(TABLES_V3) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V5) + ";\n"
 
 
 def schema_version(conn):

@@ -3,12 +3,12 @@
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # page_payload.py
 # StatTracker - the data of the stats page: build_payload (the newest scan of every character, the statistics,
-# the rates of stat_derive, the reputation list, the texts of the page; a statistic with a coin text has "gold": true),
-# derived_payload and rep_payload.
+# the rates of stat_derive, the reputation list, the play sessions, the texts of the page; a statistic with a coin text has "gold": true),
+# derived_payload, rep_payload and sessions_payload (the figures of the play sessions, rules/session_rules.py).
 # Reads the statistics database through the connection it is given and writes nothing. The characters that the rules of the game version
 # (config.char_rules, see rules/char_rules.py) keep off the page are taken out first, so everything built from the characters (the statistics, the rates,
 # the reputation, and with them every block) never sees them; the database is not changed. Needs stat_values,
-# stat_derive, char_rules, char_names (the label a character is shown with), i18n and app_info. Moved out of stat_parser.py; the rules are unchanged.
+# importer (the format of a scan time), stat_derive, char_rules, session_rules, char_names (the label a character is shown with), i18n and app_info. Moved out of stat_parser.py; the rules are unchanged.
 
 from datetime import datetime
 
@@ -16,7 +16,9 @@ from core import app_info
 from core import i18n
 from rules import char_names
 from rules import char_rules
+from rules import session_rules
 from rules import stat_derive
+from store import importer
 from store import stat_values
 
 
@@ -64,6 +66,30 @@ def rep_payload(conn, scan_to_char):
     used = {entry["id"] for entries in chars.values() for entry in entries}
     defs = {faction: name for faction, name in conn.execute("SELECT faction_id, name FROM rep_defs") if faction in used}
     return {"defs": defs, "chars": chars}
+
+
+SESSION_COLUMNS = ("char_key", "started_at", "stopped_at", "money_start", "money_stop", "money_gained", "money_spent")
+
+
+def sessions_payload(conn, keys):
+    """The figures of the play sessions of the characters of the page (session_rules.summary), the start of the newest session of each as the text of a
+    scan time (local time, None for a time no calendar has). None without sessions, also for a database from before schema 5, which is only read."""
+    if not set(SESSION_COLUMNS) <= {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
+        return None
+    by_char = {}
+    for key, start, stop, money_start, money_stop, gained, spent in conn.execute(
+            f"SELECT {', '.join(SESSION_COLUMNS)} FROM sessions ORDER BY char_key, started_at, session_id"):
+        if key in keys:
+            by_char.setdefault(key, []).append({"start": start, "stop": stop, "money_start": money_start, "money_stop": money_stop,
+                                                "gained": gained, "spent": spent})
+    result = session_rules.summary(by_char)
+    for entry in (result or {}).get("chars", {}).values():
+        last = entry["last"]
+        try:
+            last["start"] = datetime.fromtimestamp(last["start"]).strftime(importer.SCAN_TIME_FORMAT)
+        except (OverflowError, OSError, ValueError):
+            last["start"] = None
+    return result
 
 
 def _newest_scans(conn):
@@ -128,6 +154,9 @@ def build_payload(conn, lang=None, history=None, top5=None, rules=None):
     rep = rep_payload(conn, scan_to_char)
     if rep:
         payload["rep"] = rep
+    sessions = sessions_payload(conn, {c["key"] for c in chars})
+    if sessions:
+        payload["sessions"] = sessions
     if history and hidden:                                   # the links of a character kept off the page do not stay in the data of the page either
         links = {key: item for key, item in (history.get("links") or {}).items() if key not in hidden}
         history = dict(history, links=links) if links else None

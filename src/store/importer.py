@@ -6,14 +6,17 @@
 # (import_data, refresh_numbers; import_data leaves out the characters of the blacklist), deletes the scans of characters
 # on request (delete_chars) and says what the import found (import_notes). key_aliases, folded_keys and fold_chars
 # bring the scans of an old character key ("Name-Realm") together with the key without a realm ("Name-") that the client
-# writes since it names no realm (WoW Forever). DATA_VERSION and check_data_version
-# are the contract with the addon. Needs db_schema, stat_values and i18n.
+# writes since it names no realm (WoW Forever). read_session and import_sessions store the play sessions of the addon variable
+# StatTrackerSessions (schema 5): unlike a scan a session is updated in place while it grows. DATA_VERSION and check_data_version
+# are the contract with the addon (SESSIONS_VERSION is the one of the sessions variable). Needs db_schema, stat_values and i18n.
 # Moved out of stat_parser.py; the rules are unchanged.
 
 import json
 import math
+import sqlite3
 import sys
 from datetime import datetime
+from typing import NamedTuple
 
 from core.i18n import t
 from store import db_schema
@@ -326,15 +329,32 @@ def key_aliases(conn, db, skip=()):
 
 
 def folded_keys(conn, aliases):
-    """The part of `aliases` ({old key: key}) whose old key still has scans in the database: what fold_chars would change."""
-    present = {key for (key,) in conn.execute("SELECT DISTINCT char_key FROM scans")}
+    """The part of `aliases` ({old key: key}) whose old key still has scans or sessions in the database: what fold_chars would change."""
+    present = {key for (key,) in conn.execute("SELECT char_key FROM scans UNION SELECT char_key FROM sessions")}
     return {old: key for old, key in (aliases or {}).items() if old in present}
 
 
+def _fold_sessions(conn, old, key):
+    """Files the sessions of the old key under `key` (inside fold_chars' transaction; it moves the row, so the statistics that hang on it move with it).
+    A session that `key` has already at the very same start is the same session written under both keys: the state with the later end stays (on a tie
+    the one under `key`), the other one is dropped with its statistics."""
+    conn.execute("UPDATE OR IGNORE sessions SET char_key = ? WHERE char_key = ?", (key, old))
+    for session_id, stopped_at, started_at in conn.execute("SELECT session_id, stopped_at, started_at FROM sessions WHERE char_key = ?", (old,)).fetchall():
+        target_id, target_stop = conn.execute("SELECT session_id, stopped_at FROM sessions WHERE char_key = ? AND started_at = ?", (key, started_at)).fetchone()
+        if stopped_at > target_stop:
+            values = conn.execute(f"SELECT {', '.join(SESSION_COLUMNS)} FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+            conn.execute(f"UPDATE sessions SET {', '.join(f'{column} = ?' for column in SESSION_COLUMNS)} WHERE session_id = ?", (*values, target_id))
+            conn.execute("DELETE FROM session_stats WHERE session_id = ?", (target_id,))
+            conn.execute("UPDATE session_stats SET session_id = ? WHERE session_id = ?", (target_id, session_id))
+        conn.execute("DELETE FROM session_stats WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+
+
 def fold_chars(conn, aliases):
-    """Files the stored scans of every old key under the key it maps to ({old key: key}, from key_aliases/folded_keys), in one transaction: all of it or,
-    on an error, none (the statistic values, equipment and reputation hang on the scan and move with it). A scan the key already has at the very same
-    time is a copy: the old one is dropped. Returns (scans moved, copies dropped). The caller makes a copy of the database first (db_backup.merge_backup)."""
+    """Files the stored scans and sessions of every old key under the key it maps to ({old key: key}, from key_aliases/folded_keys), in one transaction: all of
+    it or, on an error, none (the statistic values, equipment and reputation hang on the scan, the statistics on the session, and move with it). A scan the key
+    already has at the very same time is a copy: the old one is dropped (for a session see _fold_sessions). Returns (scans moved, copies dropped), scans only.
+    The caller makes a copy of the database first (db_backup.merge_backup)."""
     moved = dropped = 0
     try:
         for old, key in (aliases or {}).items():
@@ -342,6 +362,7 @@ def fold_chars(conn, aliases):
             for table in ("stat_values", "scan_gear", "scan_reputation"):
                 conn.execute(f"DELETE FROM {table} WHERE scan_id IN (SELECT scan_id FROM scans WHERE char_key = ?)", (old,))
             dropped += conn.execute("DELETE FROM scans WHERE char_key = ?", (old,)).rowcount
+            _fold_sessions(conn, old, key)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -350,10 +371,10 @@ def fold_chars(conn, aliases):
 
 
 def delete_chars(conn, keys):
-    """Deletes every stored scan of these characters (their statistic values, equipment and reputation with them) in one transaction: all of it or, on
-    an error, none. Returns the number of scans deleted. The names of the statistics and factions (stat_defs, rep_defs) stay, they belong to no character.
-    Nothing is written for a key the database does not have. The caller makes a copy of the database first and keeps the keys from coming back
-    (db_backup.delete_backup, the blacklist in config.char_blacklist)."""
+    """Deletes every stored scan and session of these characters (the statistic values, equipment and reputation of the scans and the statistics of the
+    sessions with them) in one transaction: all of it or, on an error, none. Returns the number of scans deleted. The names of the statistics and factions
+    (stat_defs, rep_defs) stay, they belong to no character. Nothing is written for a key the database does not have. The caller makes a copy of the database
+    first and keeps the keys from coming back (db_backup.delete_backup, the blacklist in config.char_blacklist)."""
     keys = list(dict.fromkeys(key for key in keys or () if isinstance(key, str)))
     if not keys:
         return 0
@@ -363,11 +384,195 @@ def delete_chars(conn, keys):
             for table in ("stat_values", "scan_gear", "scan_reputation"):
                 conn.execute(f"DELETE FROM {table} WHERE scan_id IN (SELECT scan_id FROM scans WHERE char_key = ?)", (key,))
             deleted += conn.execute("DELETE FROM scans WHERE char_key = ?", (key,)).rowcount
+            conn.execute("DELETE FROM session_stats WHERE session_id IN (SELECT session_id FROM sessions WHERE char_key = ?)", (key,))
+            conn.execute("DELETE FROM sessions WHERE char_key = ?", (key,))
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     return deleted
+
+
+# ---------------------------------------------------------------------------------------------------- play sessions (schema 5)
+# The addon keeps one record per play session in its own variable StatTrackerSessions (header of StatTrackerSessions.lua, which keeps
+# VERSION; tests/test_sessions_import.py holds the two numbers equal). Unlike StatTrackerDB a higher version does not stop the import: the
+# sessions are an extra, so they are skipped with a warning and the scans are still stored.
+SESSIONS_VERSION = 1
+INT_LIMIT = 2 ** 63 - 1                                 # what a SQLite INTEGER holds (a bigger number from a file must not stop the import)
+SESSION_COLUMNS = ("stopped_at", "sampled_at", "afk_seconds", "played_total", "played_estimate",
+                   "money_start", "money_stop", "money_gained", "money_spent")
+
+
+class SessionsResult(NamedTuple):
+    """What import_sessions did. `status`: "absent" (no variable in the file), "ok", "too_new" (a higher version than SESSIONS_VERSION, `detail`
+    is the number), "invalid" (not the table the addon writes) or "error" (the database refused: nothing of the sessions was stored, `detail` is
+    the message). `skipped`: records that are no session at all; `parts`: fields of the other records that were unusable (stored as unknown).
+    `previous_stop`: the newest end among the sessions stored before this import (None: none stored); `oldest_start`: the earliest start among the
+    records of the file that were looked at (valid, not of a deleted character; None: none); session_gap compares the two. `touched`: the keys (as
+    stored) of the characters that got a new or a changed session: their history pages are written again (a session arrives without a new scan)."""
+    status: str
+    new: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    parts: int = 0
+    detail: str = ""
+    previous_stop: int = None
+    oldest_start: int = None
+    touched: tuple = ()
+
+
+def _session_int(value, low=0):
+    """A whole number from the sessions file that a SQLite INTEGER holds (and at least `low`), otherwise None."""
+    number = _int_or_none(value)
+    return number if number is not None and low <= number <= INT_LIMIT else None
+
+
+def _session_real(value):
+    """A finite number of at least 0 (seconds), otherwise None."""
+    number = _number_or_none(value)
+    return number if number is not None and number >= 0 else None
+
+
+def read_session(record):
+    """(session, parts): one record of StatTrackerSessions.sessions as checked values and the number of its unusable fields, or (None, 0) when it is not a
+    session at all (not a table, no key, no whole-number start or stop, or a stop before the start). A value the addon did not know is missing and stays
+    None, never 0; a field of the wrong type, a negative time or amount, or a number the database cannot hold is None and counted in `parts`. The two
+    counters of the gross gold are kept only together (the addon writes both or neither), a statistic only with a positive whole-number id."""
+    if not isinstance(record, dict):
+        return None, 0
+    key, start, stop = record.get("key"), _session_int(record.get("start")), _session_int(record.get("stop"))
+    if not isinstance(key, str) or not key.strip() or start is None or stop is None or stop < start:
+        return None, 0
+    parts = 0
+
+    def take(value, convert):
+        nonlocal parts
+        got = None if value is None else convert(value)
+        if value is not None and got is None:
+            parts += 1
+        return got
+
+    estimate = record.get("playedEstimate")
+    if estimate is not None and not isinstance(estimate, bool):
+        parts += 1
+    money = record.get("money")
+    if money is not None and not isinstance(money, dict):
+        parts += 1
+    money = money if isinstance(money, dict) else {}
+    amounts = {name: take(money.get(name), _session_int) for name in ("start", "stop", "gained", "spent")}
+    if (amounts["gained"] is None) != (amounts["spent"] is None):
+        amounts["gained"] = amounts["spent"] = None
+        parts += 1
+    stats = record.get("stats")
+    if stats is not None and not isinstance(stats, dict):
+        parts += 1
+    found = []
+    for sid, entry in sorted((stats if isinstance(stats, dict) else {}).items(), key=lambda kv: str(kv[0])):
+        stat_id = _session_int(sid, low=1) if isinstance(sid, int) and not isinstance(sid, bool) else None
+        values = (take(entry.get("start"), _session_int), take(entry.get("stop"), _session_int)) if isinstance(entry, dict) else (None, None)
+        if stat_id is None or values == (None, None):
+            parts += 1
+            continue
+        found.append((stat_id, *values))
+    found.sort()
+    return {"key": key, "started_at": start, "stopped_at": stop, "sampled_at": take(record.get("sampled"), _session_int),
+            "afk_seconds": take(record.get("afk"), _session_real), "played_total": take(record.get("playedTotal"), _session_real),
+            "played_estimate": None if not isinstance(estimate, bool) else int(estimate),
+            "money_start": amounts["start"], "money_stop": amounts["stop"], "money_gained": amounts["gained"],
+            "money_spent": amounts["spent"], "stats": found}, parts
+
+
+def _put_session_stats(conn, session_id, stats):
+    conn.executemany("INSERT INTO session_stats(session_id, stat_id, start_value, stop_value) VALUES(?,?,?,?)",
+                     [(session_id, *entry) for entry in stats])
+
+
+def _store_session(conn, key, session):
+    """Stores one checked session under `key`: "new" when it was not there, "updated" when it replaced a stored one, "unchanged" when the stored one
+    is the same or newer. A session is one row per character and start; while it runs the addon writes the same session again with a later end, so
+    the record of the later end replaces the stored one completely (it holds everything the earlier one knew); an older state never does."""
+    row = tuple(session[column] for column in SESSION_COLUMNS)
+    found = conn.execute(f"SELECT session_id, {', '.join(SESSION_COLUMNS)} FROM sessions WHERE char_key = ? AND started_at = ?",
+                         (key, session["started_at"])).fetchone()
+    if found is None:
+        cur = conn.execute(f"INSERT INTO sessions(char_key, started_at, {', '.join(SESSION_COLUMNS)}) VALUES(?, ?{', ?' * len(SESSION_COLUMNS)})",
+                           (key, session["started_at"], *row))
+        _put_session_stats(conn, cur.lastrowid, session["stats"])
+        return "new"
+    session_id, stored = found[0], tuple(found[1:])
+    if session["stopped_at"] < stored[0]:
+        return "unchanged"
+    stored_stats = conn.execute("SELECT stat_id, start_value, stop_value FROM session_stats WHERE session_id = ? ORDER BY stat_id",
+                                (session_id,)).fetchall()
+    if stored == row and [tuple(entry) for entry in stored_stats] == session["stats"]:
+        return "unchanged"
+    conn.execute(f"UPDATE sessions SET {', '.join(f'{column} = ?' for column in SESSION_COLUMNS)} WHERE session_id = ?", (*row, session_id))
+    conn.execute("DELETE FROM session_stats WHERE session_id = ?", (session_id,))
+    _put_session_stats(conn, session_id, session["stats"])
+    return "updated"
+
+
+def import_sessions(conn, variable, skip=(), aliases=None):
+    """Stores the sessions of the parsed variable StatTrackerSessions (None when the file has none) and returns a SessionsResult. A record is checked by
+    read_session; one that is no session is skipped and counted. `skip`: the keys of the characters that were deleted on purpose (their sessions are not
+    stored, like their scans). `aliases` ({old key: key}, from key_aliases): the sessions of an old key are stored under the key it maps to, so a
+    session that was written under both keys is one. The sessions are an extra: a variable that is not the table the addon writes or has a higher
+    version is reported and nothing is stored, a database error rolls everything back (all of it or none); none of it stops the import of the scans.
+    The caller has stored the scans before (import_data); this commits its own work."""
+    if variable is None:
+        return SessionsResult("absent")
+    if not isinstance(variable, dict):
+        return SessionsResult("invalid")
+    version = variable.get("version")
+    if version is not None:
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            return SessionsResult("invalid")
+        if version > SESSIONS_VERSION:
+            return SessionsResult("too_new", detail=str(version))
+    records = [] if variable.get("sessions") is None else _sequence(variable.get("sessions"))
+    if records is None:
+        return SessionsResult("invalid")
+    skip, aliases = set(skip or ()), aliases or {}
+    counts = {"new": 0, "updated": 0, "unchanged": 0}
+    skipped = parts = 0
+    oldest = None
+    touched = []
+    try:
+        previous = conn.execute("SELECT MAX(stopped_at) FROM sessions").fetchone()[0]       # what the database knew before this file
+        for record in records:
+            session, bad = read_session(record)
+            parts += bad
+            if session is None:
+                skipped += 1
+                continue
+            key = aliases.get(session["key"], session["key"])
+            if key in skip or session["key"] in skip:
+                continue
+            oldest = session["started_at"] if oldest is None else min(oldest, session["started_at"])
+            outcome = _store_session(conn, key, session)
+            counts[outcome] += 1
+            if outcome != "unchanged":
+                touched.append(key)
+        conn.commit()
+    except sqlite3.Error as exc:
+        conn.rollback()
+        return SessionsResult("error", detail=str(exc))
+    return SessionsResult("ok", **counts, skipped=skipped, parts=parts, previous_stop=previous, oldest_start=oldest,
+                          touched=tuple(dict.fromkeys(touched)))
+
+
+def session_gap(result):
+    """(days, previous_stop, oldest_start) when sessions may be missing, otherwise None. The addon keeps only the latest sessions of the whole account
+    (a list of 200, the oldest dropped first), so a file whose earliest session starts after the end of the newest one the database already has no
+    longer reaches back to it: what happened in between may be gone for good (or the file is a new one). A file that reaches back (its earliest
+    start is not after that end) proves nothing is missing; with nothing stored yet there is nothing to compare. From GAP_NOTE_DAYS whole days."""
+    if result.status != "ok" or result.previous_stop is None or result.oldest_start is None:
+        return None
+    if result.oldest_start <= result.previous_stop:
+        return None
+    days = (result.oldest_start - result.previous_stop) // 86400
+    return (days, result.previous_stop, result.oldest_start) if days >= GAP_NOTE_DAYS else None
 
 
 def refresh_numbers(conn):
