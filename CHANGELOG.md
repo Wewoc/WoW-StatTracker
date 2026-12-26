@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- New: a block **When I play** on the statistics page, below the sessions: two heatmaps of the play time of all characters, one by **weekday and time of day** and one **calendar** with a square per day (at most 53 weeks). Stronger colour means more time, the figure is shown when the pointer rests on a square. It is worked out from the play sessions (addon 0.3.0 and later), in the local time of the computer; time away from the keyboard counts.
+- Fixed: both READMEs still said that the program does not read the play sessions.
+- Note: existing history pages are written again once after the update.
+- Note: the addon that comes with the program is still 0.3.1; the database layout does not change.
+- Docs: both READMEs, the landing page and `docs/DEVELOPMENT.md`.
+- Developer: `rules/heat_rules.py`, `pages/blocks/heatmaps.py`, `markup.duration`; `tests/test_heat_rules.py`, `tests/test_heatmaps_block.py`.
+
 ## 0.3.0
 
 - New: the program reads the **play sessions** that the addon records (addon 0.3.0 and later) and stores them in the database. Reading the same file again changes nothing, a session that is still running is updated with its later state, and a value the addon did not record stays unknown, never 0. The log says how many sessions are new, updated and unchanged. Joining a WoW Forever character and deleting a character include its sessions.
