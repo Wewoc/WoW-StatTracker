@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- **New:** The statistics page has a block *Added lately* below the rates: for each character what was added since an earlier scan (creatures killed, killing blows, deaths, gold, levels), with the value per hour of play. It compares the newest scan with the latest one that has at least 30 minutes less played time.
+- **Note:** A character without such a scan, or a count that is missing or went down in between, shows a dash and the reason instead of a number.
+- **Note:** The database layout does not change.
+- **Note (internal):** `stat_derive.recent`, `pages/blocks/recent.py`; `tests/test_stat_derive.py`, `tests/test_recent_block.py`.
+
 ## 0.3.1
 
 - New: a block **When I play** on the statistics page, below the sessions: two heatmaps of the play time of all characters, one by **weekday and time of day** and one **calendar** with a square per day (at most 53 weeks). Stronger colour means more time, the figure is shown when the pointer rests on a square. It is worked out from the play sessions (addon 0.3.0 and later), in the local time of the computer; time away from the keyboard counts.
