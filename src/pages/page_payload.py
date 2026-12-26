@@ -3,12 +3,12 @@
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # page_payload.py
 # StatTracker - the data of the stats page: build_payload (the newest scan of every character, the statistics,
-# the rates of stat_derive, the reputation list, the play sessions, the texts of the page; a statistic with a coin text has "gold": true),
-# derived_payload, rep_payload and sessions_payload (the figures of the play sessions, rules/session_rules.py).
+# the rates of stat_derive, the reputation list, the play sessions and the play time heatmaps, the texts of the page; a statistic with a coin text has "gold": true),
+# derived_payload, rep_payload, sessions_payload (the figures of the play sessions, rules/session_rules.py) and heat_payload (rules/heat_rules.py).
 # Reads the statistics database through the connection it is given and writes nothing. The characters that the rules of the game version
 # (config.char_rules, see rules/char_rules.py) keep off the page are taken out first, so everything built from the characters (the statistics, the rates,
 # the reputation, and with them every block) never sees them; the database is not changed. Needs stat_values,
-# importer (the format of a scan time), stat_derive, char_rules, session_rules, char_names (the label a character is shown with), i18n and app_info. Moved out of stat_parser.py; the rules are unchanged.
+# importer (the format of a scan time), stat_derive, char_rules, session_rules, heat_rules, char_names (the label a character is shown with), i18n and app_info. Moved out of stat_parser.py; the rules are unchanged.
 
 from datetime import datetime
 
@@ -16,6 +16,7 @@ from core import app_info
 from core import i18n
 from rules import char_names
 from rules import char_rules
+from rules import heat_rules
 from rules import session_rules
 from rules import stat_derive
 from store import importer
@@ -92,6 +93,15 @@ def sessions_payload(conn, keys):
     return result
 
 
+def heat_payload(conn, keys):
+    """The play time of the characters of the page per weekday and hour and per day (heat_rules.heat). None without sessions, also for a database
+    from before schema 5, which is only read."""
+    if not set(SESSION_COLUMNS) <= {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
+        return None
+    rows = conn.execute("SELECT char_key, started_at, stopped_at FROM sessions")
+    return heat_rules.heat((start, stop) for key, start, stop in rows if key in keys)
+
+
 def _newest_scans(conn):
     """(the rows of the newest scan of every character, the characters made from them as the page has them), ordered by character key. The one
     place that reads "the newest scan of a character": the page and the rules that keep characters off it both start from it."""
@@ -157,6 +167,9 @@ def build_payload(conn, lang=None, history=None, top5=None, rules=None):
     sessions = sessions_payload(conn, {c["key"] for c in chars})
     if sessions:
         payload["sessions"] = sessions
+    heat = heat_payload(conn, {c["key"] for c in chars})
+    if heat:
+        payload["heat"] = heat
     if history and hidden:                                   # the links of a character kept off the page do not stay in the data of the page either
         links = {key: item for key, item in (history.get("links") or {}).items() if key not in hidden}
         history = dict(history, links=links) if links else None

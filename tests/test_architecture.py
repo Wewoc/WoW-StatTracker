@@ -59,6 +59,7 @@ LEAF_MODULES = {
     "group_rules": {"stat_derive", "collation"},
     "rep_rules": set(),
     "session_rules": set(),
+    "heat_rules": set(),
     "markup": set(),                       # the blocks of the stats page (pages/blocks): they read the payload and use nothing else
     "view": set(),
     "history_links": {"markup"},
@@ -70,9 +71,10 @@ LEAF_MODULES = {
     "reputation": {"markup", "view", "numfmt", "rep_rules"},
     "footer": {"markup"},
     "sessions": {"markup", "numfmt"},
+    "heatmaps": {"markup"},
     "char_picker": {"markup"},
     "stat_table": {"markup", "view", "table_rules"},
-    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "view"},           # a new block module is added here and in layout.INDEX/MODULES
+    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "view"},           # a new block module is added here and in layout.INDEX/MODULES
 }
 
 

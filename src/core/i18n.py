@@ -722,6 +722,18 @@ _STRINGS = {
               "Total = sum of counters / sum of hours, leaving out characters with less than {hours} h played. "
               "“--” for deaths and honorable kills counts as 0.",
     },
+    "html_heat_title": {"de": "Wann ich spiele", "en": "When I play"},
+    "html_heat_week": {"de": "Wochentag und Uhrzeit", "en": "Weekday and time of day"},
+    "html_heat_days": {"de": "Kalender", "en": "Calendar"},
+    "html_heat_weekdays": {"de": "Mo,Di,Mi,Do,Fr,Sa,So", "en": "Mon,Tue,Wed,Thu,Fri,Sat,Sun"},
+    "html_heat_months": {"de": "Jan,Feb,Mär,Apr,Mai,Jun,Jul,Aug,Sep,Okt,Nov,Dez", "en": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec"},
+    "html_heat_note": {
+        "de": "Spielzeit aller Charaktere vom Login bis zum Abmelden (AFK zählt mit), in der Ortszeit dieses Computers. Stärkere Farbe = mehr Zeit, "
+              "die Zahl steht beim Zeigen auf ein Feld. Der Kalender zeigt höchstens 53 Wochen. Das Addon behält nur die letzten 200 Sitzungen: "
+              "was nicht rechtzeitig eingelesen wurde, fehlt.",
+        "en": "Play time of all characters from login to logout (AFK counts), in the local time of this computer. Stronger colour = more time; "
+              "point at a square for the figure. The calendar shows at most 53 weeks. The addon keeps only the latest 200 sessions: what was not "
+              "imported in time is missing."},
     "html_sessions_title": {"de": "Sitzungen", "en": "Sessions"},
     "html_sessions_col_char": {"de": "Charakter", "en": "Character"},
     "html_sessions_col_count": {"de": "Sitzungen", "en": "Sessions"},

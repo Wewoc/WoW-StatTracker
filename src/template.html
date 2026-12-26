@@ -48,6 +48,13 @@
   .rwrap th { cursor: default; }
   tr.total td { font-weight: 700; background: var(--head); }
   #sest td.num { white-space: nowrap; }   /* date, time and durations of the Sessions block stay on one line */
+  .heat { overflow-x: auto; margin-top: 4px; }   /* the two heatmaps: small squares, the stronger the gold the more play time */
+  .heat table { width: auto; border-collapse: separate; border-spacing: 2px; }
+  .heat th { position: static; background: none; border: 0; padding: 0 3px 0 0; color: var(--dim); font-weight: 400; font-size: .7rem; cursor: default; }
+  .heat td, .heat tr:hover td { width: 14px; min-width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; background: var(--field); }
+  .heat td.off, .heat tr:hover td.off { background: none; }
+  .heat i { display: block; width: 14px; height: 14px; border-radius: 2px; background: var(--gold); }
+  .heat i.h1 { opacity: .3; }  .heat i.h2 { opacity: .5; }  .heat i.h3 { opacity: .75; }
   .note { color: var(--dim); font-size: .78rem; margin-top: 6px; }
   .gbar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
   .gbar .lbl { color: var(--dim); font-size: .8rem; }
@@ -86,6 +93,7 @@
 <div data-slot="10"></div>
 <div data-slot="1"></div>
 <div data-slot="11"></div>
+<div data-slot="12"></div>
 <div data-slot="2"></div>
 <div data-slot="3"></div>
 <div data-slot="4"></div>

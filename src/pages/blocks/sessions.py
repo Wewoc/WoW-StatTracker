@@ -7,19 +7,10 @@
 # session_rules); this block only writes them. A character without a session, an unknown time and unknown gold show a dash, never 0. Static: it does
 # not change with the characters ticked. Left out (empty text) without sessions. Needs markup and numfmt.
 
-from pages.blocks.markup import esc, fmt, label, ui
+from pages.blocks.markup import duration, esc, fmt, label, ui
 from rules import numfmt
 
 DASH = "–"
-
-
-def _duration(payload, seconds) -> str:
-    """Hours and minutes, minutes and seconds, or seconds, in the words of the page."""
-    total = int(seconds + 0.5)
-    hours, rest = divmod(total, 3600)
-    minutes, secs = divmod(rest, 60)
-    text = ui(payload, "sessions_hm") if hours else ui(payload, "sessions_ms") if minutes else ui(payload, "sessions_s")
-    return fmt(text, h=hours, m=minutes, s=secs)
 
 
 def _gold(payload, net) -> str:
@@ -38,15 +29,15 @@ def _figures(payload, entry) -> str:
     """The cells count, average and total; dashes without a session."""
     if not entry:
         return _num(DASH) * 3
-    return (_num(numfmt.fixed(entry["count"], 0, payload.get("lang") or "en")) + _num(_duration(payload, entry["avg"]))
-            + _num(_duration(payload, entry["seconds"])))
+    return (_num(numfmt.fixed(entry["count"], 0, payload.get("lang") or "en")) + _num(duration(payload, entry["avg"]))
+            + _num(duration(payload, entry["seconds"])))
 
 
 def _last(payload, last) -> str:
     if not last:
         return _num(DASH)
     start = last["start"][:16] if last["start"] else DASH
-    return _num(start, f'{_duration(payload, last["seconds"])} · {_gold(payload, last["net"])}')
+    return _num(start, f'{duration(payload, last["seconds"])} · {_gold(payload, last["net"])}')
 
 
 def render(payload, view=None, slot=None, **_) -> str:
