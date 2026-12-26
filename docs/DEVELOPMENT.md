@@ -83,14 +83,14 @@ exists in both languages and that nothing is loaded from a third party. If you c
 repository owner/name, update the GitHub links in `docs/index.html` as well.
 
 To redo the screenshots after the stats page changed: `python tools/make_demo.py --out <folder outside the repository>`
-writes invented demo data per language and four variants of the page (`shot-stats.html`,
-`shot-rates.html`, `shot-compare.html`, `shot-groups.html`). Take one picture of each with Edge or
+writes invented demo data per language (scans and play sessions) and variants of the page (`shot-stats.html`,
+`shot-rates.html`, `shot-compare.html`, `shot-groups.html`, `shot-sessions.html` and, with `--snapshots`, `shot-recent.html`). Take one picture of each with Edge or
 Chrome in headless mode, 1280 x 760 at scale 1.5 (= 1920 x 1140; the groups picture 1280 x 800 =
-1920 x 1200), for example
+1920 x 1200; `recent-` 1280 x 760, `sessions-` 1280 x 1140 = 1920 x 1710), for example
 `msedge --headless=new --hide-scrollbars --force-device-scale-factor=1.5 --window-size=1280,760 --screenshot=stats-en.png file:///<folder>/en/shot-stats.html`,
-and copy them to `docs/images/` as `stats-`, `rates-`, `compare-` and `groups-` plus `en`/`de`.
-The four pages carry the five invented Top 5 tiles of the demo (`make_demo.DEMO_TOP5`); the variants are made by giving the actions of the blocks to a `View` and writing the page from it,
-not by a script in the page. Run the demo with `--snapshots 12` for these four pictures as well, so the *History* block shows (the numbers do not change: the last scan is the single scan).
+and copy them to `docs/images/` as `stats-`, `rates-`, `compare-`, `groups-`, `recent-` and `sessions-` plus `en`/`de`.
+The pages carry the five invented Top 5 tiles of the demo (`make_demo.DEMO_TOP5`); the variants are made by giving the actions of the blocks to a `View` and writing the page from it,
+not by a script in the page. Run the demo with `--snapshots 12` for these pictures as well, so the *History* block shows (the numbers do not change: the last scan is the single scan).
 
 The pictures of the program window, `app-*.png` (Settings tab) and `top5-*.png` (Top 5 tab, cut below the button), are made from the same demo output by
 `python tools/make_window_shots.py --demo <demo folder> --out <folder>`: it starts the real window without a screen in a temporary instance folder (the Qt
@@ -106,8 +106,9 @@ The captions and alt texts must say "illustration". Copy the pictures to `docs/i
 For the history page add `--snapshots 12`: every character then gets 12 scans three days apart (the
 last one is exactly the single scan of the default run, so the pictures above stay the same), the
 import writes `<folder>/<lang>/history/` and the stats page gets its *History* block. The picture of
-the history page is `history/shot-history.html` (one character, four statistics as an index), 1280 x 840
-at scale 1.5, saved as `history-en.png` / `history-de.png`. The same page with the *Character* block
+the history page is `history/shot-history.html` (one character, four statistics as an index), 1280 x 880
+at scale 1.5, saved as `history-en.png` / `history-de.png` (1280 x 880 = 1920 x 1320). `history/shot-balance.html` (the gold balance alone,
+same size) is `balance-en.png` / `balance-de.png`. The same page with the *Character* block
 opened is `history/shot-character.html`, saved as `character-en.png` / `character-de.png` (1280 x 1100 at
 scale 1.5 = 1920 x 1650). It needs plotly.js: run `python compiler/plotly_fetch.py` once before.
 

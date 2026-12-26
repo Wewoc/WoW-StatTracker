@@ -8,13 +8,15 @@ same pictures can be made again after the stats page changes.
 
 Per language (the statistic names come from the client, so each language gets its own
 database) it writes a SavedVariables-style StatTracker.lua, runs the normal stat_parser
-on it (with five invented Top 5 tiles, DEMO_TOP5) and also writes four variants of the page for the screenshots. They are made like the program
+on it (with five invented Top 5 tiles, DEMO_TOP5, and invented play sessions) and also writes variants of the page for the screenshots. They are made like the program
 shows a page after you used it: a View (pages/blocks/view.py) gets the actions of the blocks and the page is written from it, and the script that
 locks the controls of a page without the program is left out of these copies (the real page is not touched):
   shot-stats.html    the page as it is
   shot-rates.html    the same, with the rates block opened
   shot-compare.html  one character deselected, sorted by the first character
   shot-groups.html   the Groups block opened: by faction, two more statistics added
+  shot-sessions.html the Sessions block and the block "When I play" (the two heatmaps) opened
+  shot-recent.html   the block "Added lately" opened (only with --snapshots: it compares two scans)
 The pictures of the program window (Settings and Top 5 tab) are made from this output by tools/make_window_shots.py.
 
 With --snapshots N (N > 1) every character gets N scans, three days apart, the last one being
@@ -22,6 +24,7 @@ exactly the single scan of the default run. They are imported one after the othe
 does, so the page also gets its History block and <folder>/<lang>/history/ holds the history pages,
 plus
   history/shot-history.html   the history page of one character, four statistics as an index
+  history/shot-balance.html   the same page with the gold balance of the play sessions alone, in gold
   history/shot-character.html the same page with the Character block opened (the equipment of the newest scan)
 The counters grow along curves of their own, so the lines on a history page differ. The default
 (--snapshots 1) makes no history and the same pages as before. Four of the five characters also carry invented
@@ -100,6 +103,9 @@ RATE_STATS = (
     (60, "count", "Total deaths", "Tode insgesamt", "Combat", "Kampf", (0.35, 0.18, 0.12, 0.42, 0)),
     (328, "gold", "Total gold acquired", "Erhaltenes Gold insgesamt", "Wealth", "Wohlstand", (95, 160, 40, 210, 15)),
 )
+
+# Killing blows have no rate of their own (stat_derive.KILLING_BLOWS): only the block "Added lately" reads them. Per character per played hour.
+KILLING_BLOWS = (1487, "Total Killing Blows", "Todesstöße insgesamt", "Combat", "Kampf", (28, 41, 19, 33, 24))
 
 # Other statistics; the value is base x character weight x a fixed jitter (IDs are invented).
 GENERIC = (
@@ -187,6 +193,10 @@ GEAR_TERTIARY = {2: ("ITEM_MOD_CR_AVOIDANCE_SHORT", 35), 8: ("ITEM_MOD_CR_SPEED_
                  9: ("ITEM_MOD_CR_LIFESTEAL_SHORT", 28)}
 GEAR_ARMOR_SLOTS = (1, 3, 5, 6, 7, 8, 9, 10, 15)
 GEAR_GEM = 90301                    # an invented gem id
+# Invented play sessions (StatTrackerSessions, addon 0.3.0): one per chosen day in the SESSION_DAYS before the final scan of a character, the
+# last one ending with that scan. Mostly in the evening, at the weekend also over the day. Less than 200 in all, the limit of the addon.
+SESSION_DAYS = 56
+SESSIONS_BY_CHAR = {"Korvak-Ironmaw": 30, "Mirella-Dawnspire": 46, "Selwyn-Moonvale": 16, "Thalrin-Sunhaven": 52, "Pippa-Brightwater": 1}
 MOUNT = ("Favourite mount", "Lieblingsreittier", "Character", "Charakter")
 GENERIC_FIRST_ID = 9001            # far away from the real IDs used above
 
@@ -206,6 +216,9 @@ DEMO_TOP5 = (
 # on the history page: Creatures killed (107), Total deaths (60), Total gold acquired (328) and Jumps (9003), as an index
 HISTORY_JS = ('chosen.clear(); [107, 60, 328, 9003].forEach(id => chosen.add(id)); '
               '$("mode").value = "index"; renderList(); renderChart();')
+# on the same page: the gold balance of the sessions, in gold (next to the growing counters it would be a flat line)
+BALANCE_JS = ('chosen.clear(); chosen.add("balance"); '
+              '$("mode").value = "abs"; renderList(); renderChart();')
 # on the same page: the Character block opened (the newest scan, compared with the one before)
 CHARACTER_JS = '$("gear").open = true;'
 
@@ -262,6 +275,10 @@ def _tables(i, k=0, snapshots=1):
             amount = rates[n] * c["played"] / 3600 * _share(sid, n, k, snapshots)
             stats[n][sid] = (_gold_text(round(amount * 10000), i) if kind == "gold"
                              else _count_text(round(amount), i))
+    sid, en, de, cat_en, cat_de, rates = KILLING_BLOWS
+    meta[sid] = ((en, de)[i], (cat_en, cat_de)[i])
+    for n, c in enumerate(CHARS):
+        stats[n][sid] = _count_text(round(rates[n] * c["played"] / 3600 * _share(sid, n, k, snapshots)), i)
     for j, (kind, en, de, cat_en, cat_de, base) in enumerate(GENERIC):
         sid = GENERIC_FIRST_ID + j
         meta[sid] = ((en, de)[i], (cat_en, cat_de)[i])
@@ -400,8 +417,45 @@ def _gear_lines(c, i, back):
     return lines + ["\t\t\t},"]
 
 
+def _sessions(n, c):
+    """The invented sessions of character n as the records of the addon, oldest first. They depend only on the character, so the file of an
+    earlier snapshot holds the same ones, as far as they had ended by then."""
+    rng = random.Random(f"session:{n}")
+    last = datetime.strptime(c["at"], "%Y-%m-%d %H:%M:%S")
+    count = SESSIONS_BY_CHAR[c["key"]]
+    records, money = [], round(c["weight"] * 18000 * 10000) + 250000
+    for back in sorted(rng.sample(range(1, SESSION_DAYS), count - 1), reverse=True) + [0]:
+        day = last - timedelta(days=back)
+        seconds = rng.randint(25 * 60, 170 * 60)
+        if back == 0:
+            seconds = min(seconds, c["played"])
+            start = last - timedelta(seconds=seconds)
+        else:
+            weekend = day.weekday() >= 5
+            hour = rng.choice((10, 11, 13, 14, 15, 17, 19, 20, 20, 21) if weekend else (17, 18, 19, 19, 20, 20, 20, 21, 21, 22))
+            start = day.replace(hour=hour, minute=rng.randrange(60), second=rng.randrange(60))
+        gained = round(seconds / 3600 * rng.uniform(60, 240) * 10000)
+        spent = min(money + gained, round(gained * rng.choice((0.1, 0.3, 0.5, 0.7, 1.6))))
+        epoch = int(start.timestamp())
+        records.append({"key": c["key"], "start": epoch, "stop": epoch + seconds, "afk": rng.randint(0, seconds // 8),
+                        "money": {"start": money, "stop": money + gained - spent, "gained": gained, "spent": spent}})
+        money += gained - spent
+    return records
+
+
+def _session_lines(k, snapshots):
+    """The variable StatTrackerSessions as of snapshot k: every session that had ended by the scan of its character."""
+    records = []
+    for n, c in enumerate(CHARS):
+        until = datetime.strptime(_scan_values(c, k, snapshots)[0], "%Y-%m-%d %H:%M:%S").timestamp()
+        records += [r for r in _sessions(n, c) if r["stop"] <= until]
+    records.sort(key=lambda r: (r["start"], r["key"]))
+    return ["StatTrackerSessions = {", '\t["version"] = 1,', '\t["sessions"] = {',
+            *(f"\t\t{_lua_value(r)}," for r in records), "\t},", "}"]
+
+
 def build_lua(lang, k=None, snapshots=1):
-    """The demo SavedVariables file (StatTrackerDB) for one language: snapshot k (0-based) of `snapshots`,
+    """The demo SavedVariables file (StatTrackerDB and StatTrackerSessions) for one language: snapshot k (0-based) of `snapshots`,
     by default the final one, which is the single scan of a run without --snapshots."""
     i = LANGS.index(lang)
     k = snapshots - 1 if k is None else k
@@ -427,7 +481,7 @@ def build_lua(lang, k=None, snapshots=1):
                 *_gear_lines(c, i, snapshots - 1 - k),
                 *_rep_lines(n),
                 "\t\t},"]
-    out += ["\t},", "}", ""]
+    out += ["\t},", "}", *_session_lines(k, snapshots), ""]
     return "\n".join(out)
 
 
@@ -467,7 +521,12 @@ def shot_variants(html, scratch):
     for stat, agg in GROUP_EXTRAS:
         layout.dispatch(view, 2, "add", {"controls": {"xstat": stat, "xagg": agg}})
     groups = _opened(_shot_page(payload, view, scratch), '<details class="rates groups" id="groups">')
-    return {"shot-stats.html": stats, "shot-rates.html": rates, "shot-compare.html": compare, "shot-groups.html": groups}
+    sessions = _opened(_opened(stats, '<details class="rates" id="sessions">'), '<details class="rates" id="heat">')
+    shots = {"shot-stats.html": stats, "shot-rates.html": rates, "shot-compare.html": compare, "shot-groups.html": groups,
+             "shot-sessions.html": sessions}
+    if payload.get("recent"):                                  # only with two scans (--snapshots)
+        shots["shot-recent.html"] = _opened(stats, '<details class="rates" id="recent">')
+    return shots
 
 
 def history_shot(html, js=HISTORY_JS):
@@ -530,6 +589,7 @@ def make(out_dir, lang, snapshots=1, game=None):
     if snapshots > 1 and shot_source.is_file():
         source = shot_source.read_text(encoding="utf-8")
         (history / "shot-history.html").write_text(history_shot(source), encoding="utf-8")
+        (history / "shot-balance.html").write_text(history_shot(source, BALANCE_JS), encoding="utf-8")
         (history / "shot-character.html").write_text(history_shot(source, CHARACTER_JS), encoding="utf-8")
     return folder
 

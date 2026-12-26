@@ -37,11 +37,17 @@ Die Statistik-Seite zeigt Rasse, Klasse und Level unter jedem Namen. Ihr ausklap
 
 ![Der Gruppen-Block: Charaktere nach Fraktion gruppiert mit Anzahl, Durchschnittslevel, Spielzeit, Raten pro Stunde und zwei hinzugefügten Statistiken.](docs/images/groups-de.png)
 
+![Der Block Zuletzt dazugekommen: je Charakter der Zuwachs seit einem früheren Scan und der Wert pro Spielstunde.](docs/images/recent-de.png)
+
+![Der Block Sitzungen und die zwei Heatmaps: nach Wochentag und Uhrzeit und als Kalender.](docs/images/sessions-de.png)
+
 Jeder Charakter mit mindestens zwei Scans bekommt außerdem eine **Verlaufsseite**, verlinkt im Block *Verläufe* der Statistik-Seite: bis zu zehn Statistiken auswählen und als Linien über deine Scans ansehen, absolut oder als Index (erster oder letzter Wert = 100). Ein Scan ohne Zahl hinterlässt eine Lücke, es wird nichts aufgefüllt. *Einlesen + öffnen* erzeugt die Seiten (für Charaktere mit neuem Scan oder neuen Item-Bildern) und braucht kein Internet; die Links funktionieren, solange der Ordner `history` neben der Statistik-Seite liegt.
 
 Zwei weitere Linien stehen dort zur Wahl: das ausgerüstete und das gesamte Itemlevel (Gegenstandsstufe) jedes Scans (das gesamte nimmt für jeden Slot das beste Teil, das der Charakter bei sich hat; es liegt höher, wenn in den Taschen ein besseres Teil wartet). Eine dritte Gruppe stammt aus den Spielsitzungen, die das Addon aufzeichnet (Addon 0.3.0 und neuer): der **Kontostand** (Gold) zu Beginn und am Ende jeder Sitzung sowie das Gold, das je Sitzung eingenommen und ausgegeben wurde (brutto: jede Änderung des Charakter-Golds zählt, auch Gold, das zur Bank oder von ihr bewegt wird). Eine Sitzung, die das Addon nicht gezählt hat, hat dort keinen Punkt, und die Kontostand-Linie verbindet nur gemessene Punkte: zwischen zwei Sitzungen kann sich der Stand geändert haben. Über dem Diagramm zeigt der ausklappbare Bereich *Charakter* die Ausrüstung eines Scans, angeordnet wie der Charakterbildschirm des Spiels: je Slot das Teil mit Itemlevel, Aufwertungsspur, Verzauberung, Werten und einem Hinweis auf einen leeren Edelsteinsockel, dazu die Summe der Zweitwerte (die Werte eingesetzter Edelsteine stehen nicht in den gespeicherten Daten und sind nicht enthalten). Jeder Scan lässt sich wählen und mit dem vorigen vergleichen; geänderte Slots sind markiert. Hemd und Wappenrock fehlen.
 
 ![Die Verlaufsseite eines Charakters: vier Statistiken als Index über zwölf Scans, links die Liste aller Statistiken.](docs/images/history-de.png)
+
+![Der Kontostand eines Charakters über die Spielsitzungen auf der Verlaufsseite.](docs/images/balance-de.png)
 
 ![Der Bereich Charakter der Verlaufsseite: sechzehn Ausrüstungsslots mit Item-Bild, Name, Itemlevel, Aufwertungsspur, Verzauberung und Werten; seit dem vorigen Scan geänderte Slots haben einen goldenen Rand.](docs/images/character-de.png)
 

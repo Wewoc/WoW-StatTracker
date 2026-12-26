@@ -37,11 +37,17 @@ The stats page shows race, class and level under each name. Its collapsible *Gro
 
 ![The Groups block: characters grouped by faction with number of characters, average level, played time, rates per hour and two added statistics.](docs/images/groups-en.png)
 
+![The Added lately block: per character the gains since an earlier scan and the value per hour of play.](docs/images/recent-en.png)
+
+![The Sessions block and the two heatmaps: by weekday and time of day, and as a calendar.](docs/images/sessions-en.png)
+
 Every character with at least two scans also gets a **history page**, linked from the *History* block of the stats page: pick up to ten statistics and see them as lines over your scans, as absolute values or as an index (first or last value = 100). A scan without a number leaves a gap, nothing is filled in. *Read + open* makes the pages (for characters with a new scan or new item pictures) and needs no internet; the links work as long as the `history` folder lies next to the stats page.
 
 Two more lines are on offer there: the equipped and the overall item level of every scan (the overall one takes the best piece of each slot among everything the character carries, so it is higher when a better piece waits in the bags). A third group comes from the play sessions the addon records (addon 0.3.0 and later): the **gold balance** at the start and at the end of every session, and the gold received and spent per session (gross: every change of the character's gold counts, also gold moved to or from a bank). A session the addon did not count has no point there, and the balance line only joins measured points: between two sessions the amount may have changed. Above the chart a collapsible *Character* block shows the equipment of one scan, arranged like the character screen of the game: for every slot the item with its item level, upgrade track, enchantment, stats and a note on an empty gem socket, plus the sum of the secondary stats (the values of inserted gems are not in the stored data and are not part of it). You can pick any scan and compare it with the previous one; slots that changed are marked. The shirt and the tabard are left out.
 
 ![The history page of one character: four statistics shown as an index over twelve scans, with the list of all statistics on the left.](docs/images/history-en.png)
+
+![The gold balance of one character over the play sessions on the history page.](docs/images/balance-en.png)
 
 ![The Character block of the history page: sixteen equipment slots with item picture, name, item level, upgrade track, enchantment and stats; slots changed since the previous scan have a gold edge.](docs/images/character-en.png)
 

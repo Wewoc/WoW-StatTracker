@@ -3,6 +3,7 @@
 # The demo data generator behind the landing page screenshots (tools/make_demo.py):
 # deterministic, shows every kind of rate result, and uses nothing but invented names.
 
+from datetime import datetime
 import hashlib
 import html
 import importlib.util
@@ -174,6 +175,42 @@ def test_the_demo_has_five_top_tiles_and_the_page_shows_them_above_everything(tm
     assert "Class: Paladin" in block and "Faction: Alliance" in block and "Mirella / Dawnspire" in block
 
 
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_demo_has_sessions_and_the_picture_shows_them_with_the_heatmaps(tmp_path, lang):
+    folder = make_demo.make(tmp_path, lang)
+    data = _data(folder)
+    counts = {key: entry["count"] for key, entry in data["sessions"]["chars"].items()}
+    assert counts == make_demo.SESSIONS_BY_CHAR and sum(counts.values()) < 200        # the addon keeps 200
+    assert data["heat"]
+    shot = (folder / "shot-sessions.html").read_text(encoding="utf-8")
+    assert 'id="sessions" open' in shot and 'id="heat" open' in shot and "  STT.start();\n" not in shot
+    assert not (folder / "shot-recent.html").exists()                                  # one scan: nothing to compare
+
+
+def test_demo_sessions_do_not_overlap_and_end_with_the_scan(tmp_path):
+    for n, char in enumerate(make_demo.CHARS):
+        records = make_demo._sessions(n, char)
+        assert records == make_demo._sessions(n, char)
+        assert all(a["stop"] < b["start"] for a, b in zip(records, records[1:])), char["key"]
+        assert all(a["money"]["stop"] == b["money"]["start"] for a, b in zip(records, records[1:]))
+        assert all(r["money"]["stop"] - r["money"]["start"] == r["money"]["gained"] - r["money"]["spent"] for r in records)
+        assert min(r["money"]["stop"] for r in records) >= 0
+        assert records[-1]["stop"] == int(datetime.strptime(char["at"], "%Y-%m-%d %H:%M:%S").timestamp())
+        assert sum(r["stop"] - r["start"] for r in records) <= char["played"]
+
+
+def test_the_added_lately_picture_needs_the_snapshots(tmp_path, fake_plotly):
+    folder = make_demo.make(tmp_path / "out", "en", SNAPSHOTS)
+    shot = (folder / "shot-recent.html").read_text(encoding="utf-8")
+    assert 'id="recent" open' in shot
+    gained = make_demo.payload_of(shot)["recent"]["chars"]
+    assert sorted(gained) == sorted(c["key"] for c in make_demo.CHARS)
+    roles = gained["Mirella-Dawnspire"]["roles"]
+    assert len(roles) == len(stat_derive.RECENT_ROLES) and all("delta" in value for value in roles.values())      # no "--" in the picture
+    balance = _history_of(folder, make_demo.HISTORY_CHAR)["sessions"]
+    assert len(balance) == make_demo.SESSIONS_BY_CHAR[make_demo.HISTORY_CHAR]
+
+
 def test_language_is_restored(tmp_path):
     i18n.set_language("en")
     make_demo.make(tmp_path, "de")
@@ -264,6 +301,8 @@ def test_the_history_screenshot_page_is_a_copy_with_the_picks(tmp_path, fake_plo
     assert shot.replace(make_demo.HISTORY_JS + "\n", "") == real
     character = (folder / "history" / "shot-character.html").read_text(encoding="utf-8")
     assert make_demo.CHARACTER_JS in character and make_demo.HISTORY_JS not in character
+    balance = (folder / "history" / "shot-balance.html").read_text(encoding="utf-8")
+    assert make_demo.BALANCE_JS in balance and balance.replace(make_demo.BALANCE_JS + "\n", "") == real
     assert character.replace(make_demo.CHARACTER_JS + "\n", "") == real              # a copy, only the opening added
 
 
