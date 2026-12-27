@@ -1,9 +1,9 @@
-## Interface: 120105
+## Interface: 120107
 ## Title: StatTracker
 ## Notes: /statscan reads all statistics of the character into the SavedVariable StatTrackerDB
 ## Notes-deDE: /statscan liest alle Statistiken des Charakters in die SavedVariable StatTrackerDB
 ## Author: Wewoc
-## Version: 0.4.0
+## Version: 0.4.1
 ## X-Website: https://github.com/Wewoc/WoW-StatTracker
 ## X-License: GPL-3.0-or-later
 ## X-Curse-Project-ID: 1810842

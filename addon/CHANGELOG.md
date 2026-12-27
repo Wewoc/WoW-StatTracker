@@ -3,6 +3,10 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.4.1
+
+- Fixed: the addon carries the interface number of Retail 12.1.7, so the game no longer lists it as out of date. Nothing else changed
+
 ## 0.4.0
 
 - New: every session now records **how long you were in each zone**, with the AFK time in it. Instances are counted on their own, caves count to the zone around them, and time on a flight path is counted as travel

@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -42,7 +43,8 @@ def test_install_sets_interface_number_in_the_copy_only(instance, fake_wow):
     toc = (res.dest / "StatTracker.toc").read_text(encoding="utf-8")
     assert "## Interface: 120105" in toc and res.number == 120105
     # bundled source stays pristine
-    assert "## Interface: 120105" in (instance / "addon" / "StatTracker" / "StatTracker.toc").read_text(encoding="utf-8")
+    source = Path(__file__).resolve().parent.parent / "addon" / "StatTracker" / "StatTracker.toc"
+    assert (instance / "addon" / "StatTracker" / "StatTracker.toc").read_bytes() == source.read_bytes()
     assert (res.dest / "StatTracker.lua").is_file()
 
 
