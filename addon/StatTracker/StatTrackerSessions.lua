@@ -19,6 +19,9 @@
 --                                                          for a session that was not counted (never 0); `stop` is the money of the last
 --                                                          observation (an event or a reading), `sampled` is the time of the last reading
 --   stats = { [107] = { start, stop }, [1487] = ..., [60] = ..., [98] = ..., [328] = ... }   the five live statistics, absolute values
+--   zones = { [zone] = { time, afk, gather } }                where the time went and what was gathered there, counted by
+--                                                            StatTrackerGather.lua (its header says what a zone and gather are);
+--                                                            the names are in StatTrackerSessions.zoneNames and itemNames
 -- A value that is not known is missing from the record, never 0. Only finite numbers are saved (the program reads this file and stops
 -- on anything else, e.g. inf or nan).
 --
@@ -30,7 +33,7 @@
 --   * the session is the one of StatTrackerUI.session (key and start): a login starts it, a /reload goes on with it, so the record of an
 --     open session is replaced at every reading and at the logout (same key and start);
 --   * a new record is only written for a session of at least MIN_SECONDS, or earlier when gold changed in it (a short login only to
---     collect the mail); a record that exists is always updated;
+--     collect the mail) or something was gathered; a record that exists is always updated;
 --   * a value that a reading does not give stays what the record already had; a start value stays the first one that was known;
 --   * the record is built completely first and put into the list last;
 --   * start values are taken from the session as they are before the live file may fill missing ones (first 90 seconds);
@@ -169,7 +172,44 @@ local function OnFlags(unit)
     end
 end
 
+function Sessions.Current()                     -- for StatTrackerGather.lua: the session of the logged-in character, or nil
+    if not ready or frozen then return nil end
+    return CurrentSession()
+end
+
+function Sessions.Record(key, start)            -- the record of a session (read only), or nil
+    if not ready or frozen or type(StatTrackerSessions) ~= "table" then return nil end
+    return (Find(key, start))
+end
+
 -- ---------------------------------------------------------------------------------------------------- the record
+
+local function AddNames(field, known)           -- the names of zones and items, each kept once
+    if type(known) ~= "table" then return end
+    local db = StatTrackerSessions
+    if type(db[field]) ~= "table" then db[field] = {} end
+    for key, name in pairs(known) do db[field][key] = name end
+end
+
+local function Gathered(zones)
+    for _, entry in pairs(zones or {}) do
+        if type(entry) == "table" and entry.gather then return true end
+    end
+    return false
+end
+
+-- The time per zone for the record: the counters of StatTrackerGather.lua, else what the record had. The zones must never cost the
+-- record: an error or a number that is not finite leaves them out. Their names go into the list of names once.
+local function Zones(s, was)
+    local gather = ns.Gather
+    if type(gather) == "table" and Have(gather.Zones) then
+        local ok, zones, known, items = pcall(gather.Zones, s.key, s.start)
+        if ok and type(zones) == "table" and not NonFinite(zones) then
+            return zones, known, items
+        end
+    end
+    return type(was.zones) == "table" and was.zones or nil
+end
 
 local function Pair(start, stop)                -- { start, stop } with what is known, or nil
     if not Finite(start) and not Finite(stop) then return nil end
@@ -213,7 +253,8 @@ local function Store(b, s, startStats, startMoney)
     if not Finite(stop) or stop < s.start then return false end
     local old, index = Find(s.key, s.start)
     local flows = Finite(s.gained) and Finite(s.spent) and s.gained + s.spent > 0       -- gold changed in this session
-    if not old and stop - s.start < MIN_SECONDS and not flows then return false end
+    local zones, zoneNames, itemNames = Zones(s, old or {})
+    if not old and stop - s.start < MIN_SECONDS and not flows and not Gathered(zones) then return false end
     if old then startStats, startMoney = {}, nil end        -- a record that exists keeps its start values: what the live file fills in later is not a start
     local sample = (latest and latest.key == s.key and latest.start == s.start) and latest or nil
     local was = old or {}
@@ -249,8 +290,11 @@ local function Store(b, s, startStats, startMoney)
         if pair then stats[id] = pair end
     end
     record.stats = stats
+    record.zones = zones
     if NonFinite(record) then return false end
 
+    AddNames("zoneNames", zoneNames)
+    AddNames("itemNames", itemNames)
     local list = StatTrackerSessions.sessions
     if old then
         list[index] = record

@@ -14,6 +14,7 @@ StatTracker reads the **game statistics** of your World of Warcraft characters t
 - **When I play**: two heatmaps of your play time from the sessions, by weekday and time of day and as a calendar with a square per day
 - Groups your characters by class, race, faction or realm
 - **Characters** tab: leave characters out of the page, the history pages and the Excel file (by class, race, faction, realm, level or one by one) without losing anything, or delete a character from the database for good (with a copy first)
+- **Zones and gathering** (collected by the addon, 0.4.0 and later; not shown yet): per play session the time in each zone, instance and on flight paths, and what you gathered where with herbalism, mining, skinning, fishing and disenchanting
 - **Live window in game** (the addon alone, no program needed): the statistics of the character you play, with the change since login, the session gold, the played time and rates per hour; `/statlive` shows or hides it
 - A history page for every character with at least two scans: pick statistics and see them as lines over your scans
 - Works per game version; by default only **Retail** is enabled

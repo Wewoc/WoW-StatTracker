@@ -1,0 +1,367 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 Wewoc (github.com/wewoc)
+-- StatTrackerGather.lua (Retail and WoW Forever)
+-- How long the character of a session stays where (seconds per zone, per instance and on flight paths, "travel") and what it gathers
+-- there: herbalism, mining, skinning, fishing and disenchanting (no wood). This file only counts in memory and writes no saved variable: StatTrackerSessions.lua asks for the counters when it writes the record of the session
+-- and stays the only writer of StatTrackerSessions.
+--
+-- What ends up there:
+--   record.zones = { [zone] = { time = seconds, afk = seconds of them flagged AFK (missing: the client cannot tell),
+--                                gather = { [kind] = { nodes = n, items = { [itemID] = count } } } (missing: nothing gathered) } }
+--   StatTrackerSessions.zoneNames = { [zone] = name in the language of the client }, itemNames = { [itemID] = name }
+--   kind = "herb", "mine", "skin", "fish" or "disenchant"; nodes = how many objects, corpses, casts of the line or items gave something
+--   zone = "m<uiMapID>" (a map of the type Zone; a cave or a house counts to the zone around it), "i<instanceID>" or "taxi"
+--
+-- Rules:
+--   * the zone only changes when the game names a map of the type Zone: at a border it answers with the continent for a moment, the
+--     character then stays in the zone before; after a loading screen the time is not counted until the zone is known;
+--   * a self flown mount is no travel: only a flight path is (UnitOnTaxi);
+--   * a value the client marks as secret is not used; nothing is read from the game when the counters are asked for (the logout);
+--   * an item counts when its loot slot is taken (once, the game may report a slot twice), with the number the loot window shows;
+--   * loot is gathering when the client calls it fishing loot, or when it follows a cast of a gathering spell at once and comes from
+--     the right kind of source (a chest or a normal corpse without such a cast is not); the spells are told by their names, the ids
+--     differ between the clients and the ranks;
+--   * the Tauren harvest of WoW Forever first grows a duplicate of a herb and harvests that: the original, taken with the normal
+--     cast soon after in the same zone and giving one of the same items, is the same node (only its items count);
+--   * after a /reload the counting goes on with the record of the session (the first minute of a session has no record yet).
+
+local ADDON, ns = ...
+if type(ns) ~= "table" then ns = {} end
+local Gather = {}
+ns.Gather = Gather
+
+local MAP_ZONE = 3                              -- Enum.UIMapType.Zone
+local MAP_STEPS = 6                             -- how far up from a map the zone is searched
+local RECHECK = { 1, 3, 10 }                    -- seconds after an event: the map and UnitOnTaxi answer late
+
+local LOOT_WAIT = 3                             -- seconds between a gathering cast and its loot window at most
+local ITEM_SLOT = 1                             -- Enum.LootSlotType.Item
+
+local DUPLICATE_WAIT = 120                      -- seconds from the duplicate to the original at most
+local DUPLICATE_SPELLS = { 20552, 1312650 }     -- the Tauren harvest of WoW Forever
+
+-- one id of every gathering spell seen or known: other ranks and clients carry the same name
+local SPELLS = {
+    [2366] = "herb", [11993] = "herb", [20552] = "herb", [1312650] = "herb",       -- the last two: DUPLICATE_SPELLS
+    [2575] = "mine", [2576] = "mine", [195122] = "mine", [423341] = "mine", [471013] = "mine",
+    [8613] = "skin",
+    [13262] = "disenchant",
+}
+local SOURCES = {                               -- what the loot of a kind may come from (the start of its GUID)
+    herb = { GameObject = true, Creature = true, Vehicle = true },
+    mine = { GameObject = true, Creature = true, Vehicle = true },
+    skin = { Creature = true, Vehicle = true },
+    disenchant = { Item = true },
+}
+
+local names = {}                                -- [zone] = name, seen since the start of the addon
+local itemNames = {}                            -- [itemID] = name
+local armed = nil                               -- { kind, at, duplicate }: the last gathering cast that has no loot window yet
+local grown = nil                               -- { source, zone, at, items }: what a duplicate gave, until its original is taken
+local window = nil                              -- the slots of the open loot window that count: [slot] = { kind, item, count, source }
+local kindOf = {}                               -- [source GUID] = kind: a window that is opened again (full bags) still counts
+local counted = {}                              -- [kind .. source GUID] = true: the node is counted
+local bound = nil                               -- { key, start, zones, zone = current or nil, since = epoch, afk = flagged or nil }
+local afkTracked = false
+
+local function Have(fn) return type(fn) == "function" end
+local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
+
+local function Readable(v)                      -- false for a secret value: it must not be compared, tested or used as a key
+    if type(issecretvalue) ~= "function" then return true end
+    return not issecretvalue(v)
+end
+
+local function Read(fn, ...)                    -- the first answer of a game function, or nil (missing, an error or a secret value)
+    if not Have(fn) then return nil end
+    local ok, value = pcall(fn, ...)
+    if not ok or not Readable(value) then return nil end
+    return value
+end
+
+local function Text(v)
+    if type(v) == "string" and Readable(v) and v ~= "" then return v end
+    return nil
+end
+
+-- ---------------------------------------------------------------------------------------------------- where the character is
+
+local function Instance()                       -- "i<id>", name; or nil outside of instances
+    if not Read(IsInInstance) or not Have(GetInstanceInfo) then return nil end
+    local ok, name, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
+    if not ok or not Readable(id) or not Finite(id) then return nil end
+    return "i" .. id, Text(name)
+end
+
+local function Zone()                           -- "m<id>", name; or nil when no map of the type Zone is known
+    if type(C_Map) ~= "table" then return nil end
+    local map = Read(C_Map.GetBestMapForUnit, "player")
+    for _ = 1, MAP_STEPS do
+        if not Finite(map) or map <= 0 then return nil end
+        local info = Read(C_Map.GetMapInfo, map)
+        if type(info) ~= "table" or not Readable(info.mapType) then return nil end
+        if info.mapType == MAP_ZONE then return "m" .. map, Text(info.name) end
+        map = info.parentMapID
+        if not Readable(map) then return nil end
+    end
+    return nil
+end
+
+local function Where()
+    if Read(UnitOnTaxi, "player") then return "taxi", (Read(GetLocale) == "deDE") and "Reisezeit" or "Travel" end
+    local zone, name = Instance()
+    if zone then return zone, name end
+    return Zone()
+end
+
+-- ---------------------------------------------------------------------------------------------------- counting
+
+local function CopyGather(gather)
+    if type(gather) ~= "table" then return nil end
+    local out = {}
+    for kind, entry in pairs(gather) do
+        if type(kind) == "string" and type(entry) == "table" and Finite(entry.nodes) and type(entry.items) == "table" then
+            local items = {}
+            for item, count in pairs(entry.items) do
+                if Finite(item) and Finite(count) then items[item] = count end
+            end
+            out[kind] = { nodes = entry.nodes, items = items }
+        end
+    end
+    return next(out) and out or nil
+end
+
+local function Copy(zones)                      -- the counters of a record, without anything that is not a number
+    local out = {}
+    if type(zones) ~= "table" then return out end
+    for zone, entry in pairs(zones) do
+        if type(zone) == "string" and type(entry) == "table" and Finite(entry.time) then
+            out[zone] = { time = entry.time, afk = Finite(entry.afk) and entry.afk or nil, gather = CopyGather(entry.gather) }
+        end
+    end
+    return out
+end
+
+local function Entry(zone)                      -- the counters of a zone of the bound session, made when needed
+    local entry = bound.zones[zone]
+    if not entry then
+        entry = { time = 0 }
+        if afkTracked then entry.afk = 0 end
+        bound.zones[zone] = entry
+    end
+    return entry
+end
+
+local function Flush()                          -- the seconds since the last flush go to the current zone
+    if not bound then return end
+    local now = time()
+    if bound.zone and Finite(bound.since) then
+        local seconds = math.max(0, now - bound.since)
+        local entry = Entry(bound.zone)
+        entry.time = entry.time + seconds
+        if bound.afk and entry.afk then entry.afk = entry.afk + seconds end
+    end
+    bound.since = now
+end
+
+local function Bind()                           -- the counters of the session of the logged-in character, or nil
+    local sessions = ns.Sessions
+    local s = type(sessions) == "table" and Have(sessions.Current) and sessions.Current() or nil
+    if not s then
+        bound = nil
+        return nil
+    end
+    if bound and bound.key == s.key and bound.start == s.start then return bound end
+    local record = Have(sessions.Record) and sessions.Record(s.key, s.start) or nil
+    bound = { key = s.key, start = s.start, zones = Copy(record and record.zones), since = time() }
+    bound.afk = afkTracked and Read(UnitIsAFK, "player") and true or nil
+    return bound
+end
+
+local function Update()
+    local b = Bind()
+    if not b then return end
+    local zone, name = Where()
+    Flush()
+    if not zone then return end                 -- not known: stay where the character was
+    b.zone = zone
+    if name then names[zone] = name end
+end
+
+local function Soon()                           -- now, and again a little later
+    pcall(Update)
+    if type(C_Timer) ~= "table" or not Have(C_Timer.After) then return end
+    for _, delay in ipairs(RECHECK) do
+        C_Timer.After(delay, function() pcall(Update) end)
+    end
+end
+
+local function OnLoadingScreen()                -- what came before counts to the zone before; the new one is not known yet
+    local b = Bind()
+    if not b then return end
+    Flush()
+    b.zone = nil
+    Soon()
+end
+
+local function OnFlags(unit)
+    if unit ~= nil and unit ~= "player" then return end
+    local b = Bind()
+    if not b then return end
+    Flush()
+    b.afk = Read(UnitIsAFK, "player") and true or nil
+end
+
+-- ---------------------------------------------------------------------------------------------------- gathering
+
+local function SpellName(id)
+    local name
+    if type(C_Spell) == "table" then name = Read(C_Spell.GetSpellName, id) end
+    return Text(name or Read(GetSpellInfo, id))
+end
+
+local function GatherKind(spell)                -- the kind of a cast spell, or nil
+    if not Readable(spell) or not Finite(spell) then return nil end
+    if SPELLS[spell] then return SPELLS[spell] end
+    local name = SpellName(spell)
+    if not name then return nil end
+    for id, kind in pairs(SPELLS) do
+        if SpellName(id) == name then return kind end
+    end
+    return nil
+end
+
+local function IsDuplicate(spell)               -- the cast harvests the duplicate of a herb
+    local name = SpellName(spell)
+    for _, id in ipairs(DUPLICATE_SPELLS) do
+        if spell == id or (name and SpellName(id) == name) then return true end
+    end
+    return false
+end
+
+local function OnCast(unit, _, spell)
+    if unit ~= "player" then return end
+    local kind = GatherKind(spell)
+    if kind then armed = { kind = kind, at = time(), duplicate = kind == "herb" and IsDuplicate(spell) } end
+end
+
+-- A window with the original of a grown duplicate: its node is already counted.
+local function TakeOriginal(slots)
+    local b = Bind()
+    if not grown or not b or b.zone ~= grown.zone or time() - grown.at > DUPLICATE_WAIT then return end
+    for _, found in pairs(slots) do
+        if found.kind == "herb" and grown.items[found.item] then
+            for _, other in pairs(slots) do counted[other.kind .. other.source] = true end
+            grown = nil
+            return
+        end
+    end
+end
+
+local function Slot(slot, fishing, fresh)       -- what a slot of the loot window counts as, or nil
+    if Read(GetLootSlotType, slot) ~= ITEM_SLOT then return nil end
+    local source = Text(Read(GetLootSourceInfo, slot))
+    local link = Text(Read(GetLootSlotLink, slot))
+    local item = link and tonumber(link:match("item:(%d+)"))
+    if not source or not item or not Have(GetLootSlotInfo) then return nil end
+    local ok, _, name, count = pcall(GetLootSlotInfo, slot)
+    if not ok or not Readable(count) or not Finite(count) or count <= 0 then return nil end
+    local kind = fishing and "fish" or kindOf[source]
+    if not kind and fresh and SOURCES[fresh][source:match("^%a+") or ""] then kind = fresh end
+    if not kind then return nil end
+    return { kind = kind, item = item, name = Text(name), count = count, source = source }
+end
+
+local function OnLoot()                         -- LOOT_READY and LOOT_OPENED, the first one with something in it counts
+    if window then return end
+    local total = Read(GetNumLootItems)
+    if not Finite(total) then return end
+    local fishing = Read(IsFishingLoot) and true or false
+    local fresh = armed and time() - armed.at <= LOOT_WAIT and armed.kind or nil
+    local slots = {}
+    for slot = 1, total do
+        local found = Slot(slot, fishing, fresh)
+        if found then
+            slots[slot] = found
+            kindOf[found.source] = found.kind
+        end
+    end
+    if not next(slots) then return end
+    if fresh and armed.duplicate then
+        for _, found in pairs(slots) do found.duplicate = true end
+    elseif fresh == "herb" then
+        TakeOriginal(slots)
+    end
+    window, armed = slots, nil
+end
+
+local function OnTaken(slot)
+    local found = window and Readable(slot) and window[slot]
+    if not found then return end
+    window[slot] = nil                          -- the game may report the same slot again
+    local b = Bind()
+    if not b or not b.zone then return end
+    local entry = Entry(b.zone)
+    entry.gather = entry.gather or {}
+    local kind = entry.gather[found.kind] or { nodes = 0, items = {} }
+    entry.gather[found.kind] = kind
+    kind.items[found.item] = (kind.items[found.item] or 0) + found.count
+    if not counted[found.kind .. found.source] then
+        counted[found.kind .. found.source] = true
+        kind.nodes = kind.nodes + 1
+    end
+    if found.name then itemNames[found.item] = found.name end
+    if found.duplicate then
+        if not grown or grown.source ~= found.source then grown = { source = found.source, items = {} } end
+        grown.zone, grown.at, grown.items[found.item] = b.zone, time(), true
+    end
+end
+
+-- The counters of this session as they are now and the names of their zones (copies), or nil. Reads nothing from the game.
+function Gather.Zones(key, start)
+    if not bound or bound.key ~= key or bound.start ~= start then return nil end
+    Flush()
+    local zones = Copy(bound.zones)
+    if not next(zones) then return nil end
+    local known, items = {}, {}
+    for zone, entry in pairs(zones) do
+        known[zone] = names[zone]
+        for _, kind in pairs(entry.gather or {}) do
+            for item in pairs(kind.items) do items[item] = itemNames[item] end
+        end
+    end
+    return zones, known, items
+end
+
+-- ---------------------------------------------------------------------------------------------------- events
+
+if Have(CreateFrame) then
+    local frame = CreateFrame("Frame")
+    local function Register(event) return (pcall(frame.RegisterEvent, frame, event)) end     -- unknown to a client: the others still work
+    Register("PLAYER_ENTERING_WORLD")
+    if Have(UnitIsAFK) then afkTracked = Register("PLAYER_FLAGS_CHANGED") end
+    for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
+                             "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
+        Register(event)
+    end
+    for _, event in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED" }) do
+        Register(event)
+    end
+    frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
+        if event == "PLAYER_ENTERING_WORLD" then
+            pcall(OnLoadingScreen)
+        elseif event == "PLAYER_FLAGS_CHANGED" then
+            pcall(OnFlags, arg1)
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+            pcall(OnCast, arg1, arg2, arg3)
+        elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
+            pcall(OnLoot)
+        elseif event == "LOOT_SLOT_CLEARED" then
+            pcall(OnTaken, arg1)
+        elseif event == "LOOT_CLOSED" then
+            window = nil
+        else
+            pcall(Soon)
+        end
+    end)
+end

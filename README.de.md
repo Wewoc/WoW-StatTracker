@@ -14,6 +14,7 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 - **Wann ich spiele**: zwei Heatmaps deiner Spielzeit aus den Sitzungen, nach Wochentag und Uhrzeit und als Kalender mit einem Feld je Tag
 - Gruppiert deine Charaktere nach Klasse, Rasse, Fraktion oder Realm
 - Reiter **Charaktere**: Charaktere aus Seite, Verlaufsseiten und Excel-Datei weglassen (nach Klasse, Rasse, Fraktion, Realm, Level oder einzeln), ohne etwas zu verlieren, oder einen Charakter endgültig aus der Datenbank löschen (mit vorheriger Kopie)
+- **Zonen und Sammeln** (zeichnet das Addon ab 0.4.0 auf; wird noch nicht angezeigt): je Spielsitzung die Zeit in jeder Zone, Instanz und auf Flugrouten sowie was du wo mit Kräuterkunde, Bergbau, Kürschnerei, Angeln und Entzaubern gesammelt hast
 - **Live-Fenster im Spiel** (das Addon allein, kein Programm nötig): die Statistiken des Charakters, den du spielst, mit der Änderung seit dem Einloggen, dem Session-Gold, der Spielzeit und Raten pro Stunde; `/statlive` blendet es ein oder aus
 - Eine Verlaufsseite für jeden Charakter mit mindestens zwei Scans: Statistiken auswählen und als Linien über deine Scans ansehen
 - Arbeitet pro Spielversion; standardmäßig ist nur **Retail** aktiviert

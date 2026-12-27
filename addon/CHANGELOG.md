@@ -3,6 +3,14 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.4.0
+
+- New: every session now records **how long you were in each zone**, with the AFK time in it. Instances are counted on their own, caves count to the zone around them, and time on a flight path is counted as travel
+- New: every session now records **what you gathered in which zone**: herbalism, mining, skinning, fishing and disenchanting, with the items, their number and how many nodes, corpses or casts gave them. Wood is not counted. Only what you take out of the loot window counts; chests and the normal loot of creatures do not
+- New: on WoW Forever the Tauren's duplicate of a herb and its original count as one node
+- Changed: a session shorter than a minute is now also recorded when something was gathered in it
+- Note: the data is collected only; neither the addon nor the program shows it yet. It is kept in `StatTrackerSessions` (`zones`, `zoneNames`, `itemNames`) with the last 200 sessions. The scan data (`StatTrackerDB`, data contract 5) are unchanged
+
 ## 0.3.1
 
 - New: the addon counts the **gold that comes in and the gold that goes out** in every session, gross and whatever the source (mail, auction house, vendors, trade): `StatTrackerSessions` gets `gained` and `spent` next to the money at the start and at the end (copper; `gained` minus `spent` is the change). Every change of your money is compared with the one before it, also while the window is closed: only your money is read at that moment, nothing else

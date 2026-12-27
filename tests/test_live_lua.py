@@ -612,7 +612,8 @@ def test_every_file_of_the_toc_exists_and_all_variables_are_declared():
     toc = (ADDON_DIR / "StatTracker.toc").read_text(encoding="utf-8")
     files = [line.strip() for line in toc.splitlines() if line.strip() and not line.startswith("#")]
     assert files == ["StatTracker.lua", "StatTrackerLive.lua", "StatTrackerWindow.lua", "StatTrackerOptions.lua",
-                     "StatTrackerSessions.lua"]     # the scan, the live part, its window, its options page, the session records
+                     "StatTrackerSessions.lua",
+                     "StatTrackerGather.lua"]     # the scan, the live part, its window, its options page, the session records, the zones
     assert all((ADDON_DIR / name).is_file() for name in files)
     assert sorted(p.name for p in ADDON_DIR.glob("*.lua")) == sorted(files)     # no Lua file the toc does not list
     declared = re.search(r"(?m)^## SavedVariables:\s*(.+)$", toc).group(1)
