@@ -3,6 +3,14 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.5.0
+
+- New: the live window shows the current zone with your time there and what you gathered in this session
+- New: a button **Details** opens a list of all zones with time, AFK time and what was gathered, for this session or everything counted
+- New: a button **Map** opens the continents in grey with your zones lit up from yellow (little) to red (much); light or dark look
+- New: the window says since when a character is tracked
+- Changed: the addon keeps 1000 sessions instead of 200, and adds up the zones of dropped sessions for good
+
 ## 0.4.1
 
 - Fixed: the addon carries the interface number of Retail 12.1.7, so the game no longer lists it as out of date. Nothing else changed

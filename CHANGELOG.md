@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- New: a block **Zones** on the statistics page: per zone the time there, the time away from the keyboard and what was gathered (herbs, ore, leather, fish, disenchanting), for the ticked characters.
+- New: a block **Map**: the continents in grey with the visited zones colored by time or by what was gathered. The pictures are read from your own WoW installation.
+- New: under every character the table says since when it is tracked, with the level of then.
+- Changed: the blocks that follow the choice of characters now stand below it, and the choice has a heading that says what it does.
+- Note: zones and map need addon 0.5.0 (time and gathering are recorded since 0.4.0); sessions already imported get their zones at the next import, as long as the addon still keeps them.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
+
 ## 0.3.2
 
 - **New:** The statistics page has a block *Added lately* below the rates: for each character what was added since an earlier scan (creatures killed, killing blows, deaths, gold, levels), with the value per hour of play. It compares the newest scan with the latest one that has at least 30 minutes less played time.
