@@ -19,10 +19,13 @@ from store import db_backup
 # 0 = no number written yet (databases of v0.1.x), 1 = the same layout, 2 = the layout below
 # (scans gained class_file, race, race_file), 3 = the layout below (scans gained the specialization and item level,
 # new tables scan_gear, rep_defs, scan_reputation), 4 = scans gained the surname (the optional last name of a character, data contract 5),
-# 5 = new tables sessions and session_stats (the play sessions of the addon variable StatTrackerSessions). Changing the layout means a new entry in
-# MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
+# 5 = new tables sessions and session_stats (the play sessions of the addon variable StatTrackerSessions),
+# 6 = new tables session_zones, session_gather, session_gather_items, zone_defs, gather_item_defs (time per zone and what was gathered in a
+# session),
+# 7 = new tables map_defs and zone_places (where a zone lies and the picture of its continent),
+# 8 = new table zone_areas (the shape of a zone on its continent). Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 8
 
 
 def _migrate_0_to_1(conn):
@@ -146,7 +149,102 @@ def _migrate_4_to_5(conn):
         conn.execute(statement)
 
 
-MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5}      # target version -> step from the version before
+# What schema 6 adds: where the time of a session went and what was gathered there (record.zones of the addon), and the names of the zones and
+# items, each kept once (in the language of the client that wrote them last). A zone is the key of the addon ("m<uiMapID>", "i<instanceID>",
+# "taxi"), a kind is its word for a kind of gathering ("herb", "mine" ...). An AFK time the addon did not know is NULL, never 0.
+TABLES_V6 = (
+    """CREATE TABLE IF NOT EXISTS session_zones (
+            session_id  INTEGER NOT NULL REFERENCES sessions(session_id),
+            zone        TEXT NOT NULL,
+            seconds     REAL NOT NULL,
+            afk_seconds REAL,
+            PRIMARY KEY (session_id, zone)
+        )""",
+    """CREATE TABLE IF NOT EXISTS session_gather (
+            session_id INTEGER NOT NULL REFERENCES sessions(session_id),
+            zone       TEXT NOT NULL,
+            kind       TEXT NOT NULL,
+            nodes      INTEGER NOT NULL,
+            PRIMARY KEY (session_id, zone, kind)
+        )""",
+    """CREATE TABLE IF NOT EXISTS session_gather_items (
+            session_id INTEGER NOT NULL REFERENCES sessions(session_id),
+            zone       TEXT NOT NULL,
+            kind       TEXT NOT NULL,
+            item_id    INTEGER NOT NULL,
+            count      INTEGER NOT NULL,
+            PRIMARY KEY (session_id, zone, kind, item_id)
+        )""",
+    """CREATE TABLE IF NOT EXISTS zone_defs (
+            zone TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        )""",
+    """CREATE TABLE IF NOT EXISTS gather_item_defs (
+            item_id INTEGER PRIMARY KEY,
+            name    TEXT NOT NULL
+        )""",
+)
+
+
+def _migrate_5_to_6(conn):
+    """Schema 6 adds the tables of the zones and of what was gathered. They start empty: the next import of a file fills them, also for
+    sessions that are stored already, as far as the file still has them."""
+    for statement in TABLES_V6:
+        conn.execute(statement)
+
+
+# What schema 7 adds: the picture of a continent (size, tile size and the file data ids of its tiles as a JSON list) and the place of a zone on
+# it, as fractions of the continent. Both come from the addon; they belong to no character.
+TABLES_V7 = (
+    """CREATE TABLE IF NOT EXISTS map_defs (
+            map_id      INTEGER PRIMARY KEY,
+            name        TEXT,
+            width       INTEGER NOT NULL,
+            height      INTEGER NOT NULL,
+            tile_width  INTEGER NOT NULL,
+            tile_height INTEGER NOT NULL,
+            tiles       TEXT NOT NULL
+        )""",
+    """CREATE TABLE IF NOT EXISTS zone_places (
+            zone   TEXT PRIMARY KEY,
+            map_id INTEGER NOT NULL,
+            min_x  REAL NOT NULL,
+            max_x  REAL NOT NULL,
+            min_y  REAL NOT NULL,
+            max_y  REAL NOT NULL
+        )""",
+)
+
+
+# What schema 8 adds: the shape of a zone, the way the game lights it up on its continent: the file data id of the picture, the used part of
+# that picture and where it goes, as fractions of the continent. From the addon; belongs to no character.
+TABLES_V8 = (
+    """CREATE TABLE IF NOT EXISTS zone_areas (
+            zone    TEXT PRIMARY KEY,
+            file_id INTEGER NOT NULL,
+            tex_x   REAL NOT NULL,
+            tex_y   REAL NOT NULL,
+            pos_x   REAL NOT NULL,
+            pos_y   REAL NOT NULL,
+            width   REAL NOT NULL,
+            height  REAL NOT NULL
+        )""",
+)
+
+
+def _migrate_6_to_7(conn):
+    """Schema 7 adds the tables of the map. They start empty: the next import of a file of an addon that saves the map data fills them."""
+    for statement in TABLES_V7:
+        conn.execute(statement)
+
+
+def _migrate_7_to_8(conn):
+    """Schema 8 adds the table of the zone shapes. It starts empty: the next import of a file of an addon that saves them fills it."""
+    for statement in TABLES_V8:
+        conn.execute(statement)
+
+
+MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -178,6 +276,9 @@ SCHEMA_SQL = SCHEMA_SQL.replace("{scan_columns_v3}", "".join(f"            {c} {
 SCHEMA_SQL = SCHEMA_SQL.replace("{scan_columns_v4}", "".join(f"            {c} {k},\n" for c, k in SCAN_COLUMNS_V4))
 SCHEMA_SQL += ";\n".join(TABLES_V3) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V5) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V6) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V7) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V8) + ";\n"
 
 
 def schema_version(conn):

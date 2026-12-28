@@ -1,11 +1,25 @@
 <!DOCTYPE html>
+<!-- Written by tools/make_site.py: change the texts there, not here. -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StatTracker - compare your WoW characters</title>
-<meta name="description" content="StatTracker reads the game statistics of your World of Warcraft characters, keeps them in a local database and lets you compare them in its own window, in your browser or in Excel.">
+<title>StatTracker - WoW addon and tool to track and compare your characters</title>
+<meta name="description" content="Free World of Warcraft addon and Windows tool: character stats, time per zone, herbs and ore gathered, gold per hour and a heat map of where you were.">
+<link rel="canonical" href="https://wewoc.github.io/WoW-StatTracker/">
+<link rel="alternate" hreflang="en" href="https://wewoc.github.io/WoW-StatTracker/">
+<link rel="alternate" hreflang="de" href="https://wewoc.github.io/WoW-StatTracker/de/">
+<link rel="alternate" hreflang="x-default" href="https://wewoc.github.io/WoW-StatTracker/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="StatTracker">
+<meta property="og:title" content="StatTracker - WoW addon and tool to track and compare your characters">
+<meta property="og:description" content="Free World of Warcraft addon and Windows tool: character stats, time per zone, herbs and ore gathered, gold per hour and a heat map of where you were.">
+<meta property="og:url" content="https://wewoc.github.io/WoW-StatTracker/">
+<meta property="og:image" content="https://wewoc.github.io/WoW-StatTracker/images/stats-en.png">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23121212'/%3E%3Cpath d='M12 48V30h8v18zm16 0V16h8v32zm16 0V24h8v24z' fill='%23f4c430'/%3E%3C/svg%3E">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "StatTracker", "description": "Free World of Warcraft addon and Windows tool: character stats, time per zone, herbs and ore gathered, gold per hour and a heat map of where you were.", "url": "https://wewoc.github.io/WoW-StatTracker/", "applicationCategory": "GameApplication", "operatingSystem": "Windows 10, Windows 11", "softwareVersion": "0.4.0", "inLanguage": "en", "downloadUrl": "https://github.com/Wewoc/WoW-StatTracker/releases/latest", "image": "https://wewoc.github.io/WoW-StatTracker/images/stats-en.png", "isAccessibleForFree": true, "license": "https://github.com/Wewoc/WoW-StatTracker/blob/main/LICENSE", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": {"@type": "Person", "name": "Wewoc"}}</script>
 <style>
   :root { --bg:#121212; --panel:#1b1b1b; --line:#2e2e2e; --fg:#e0e0e0; --dim:#9a9a9a; --gold:#f4c430; --best:#5dd16b; --link:#7ab7ff; }
   * { box-sizing: border-box; }
@@ -14,23 +28,16 @@
   a { color: var(--link); }
   img { max-width: 100%; height: auto; display: block; }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
-
-  /* language switch: every text exists twice, CSS shows one */
-  html[lang="en"] .de, html[lang="de"] .en { display: none !important; }
-
   header { position: sticky; top: 0; z-index: 5; background: rgba(18,18,18,.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
   .nav { display: flex; align-items: center; gap: 18px; min-height: 56px; flex-wrap: wrap; }
   .brand { color: var(--gold); font-weight: 700; font-size: 1.15rem; text-decoration: none; margin-right: auto; }
   .nav a.link { color: var(--fg); text-decoration: none; font-size: .92rem; }
   .nav a.link:hover { color: var(--gold); }
-  .lang { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .lang button { background: transparent; color: var(--dim); border: 0; padding: 4px 10px; font: inherit; font-size: .85rem; cursor: pointer; }
-  .lang button[aria-pressed="true"] { background: var(--gold); color: #1a1a1a; font-weight: 600; }
+  .nav a.lang { border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; font-size: .85rem; text-decoration: none; }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-
   .hero { padding: 56px 0 32px; text-align: center; }
-  .hero h1 { margin: 0 0 12px; font-size: clamp(1.9rem, 5vw, 3rem); line-height: 1.15; color: var(--gold); }
-  .hero p.lead { max-width: 680px; margin: 0 auto 24px; color: var(--fg); font-size: 1.1rem; }
+  .hero h1 { margin: 0 0 12px; font-size: clamp(1.8rem, 4.6vw, 2.8rem); line-height: 1.15; color: var(--gold); }
+  .hero p.lead { max-width: 720px; margin: 0 auto 24px; font-size: 1.1rem; }
   .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 36px; }
   .btn { display: inline-block; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--gold); }
   .btn.primary { background: var(--gold); color: #1a1a1a; }
@@ -38,31 +45,28 @@
   .btn:hover { filter: brightness(1.12); }
   .shot { border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.55); background: var(--panel); }
   .note { color: var(--dim); font-size: .85rem; margin-top: 10px; }
-
   section { padding: 44px 0; }
-  h2 { margin: 0 0 22px; font-size: 1.6rem; color: var(--gold); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+  h2 { margin: 0 0 10px; font-size: 1.6rem; color: var(--gold); }
+  p.intro { margin: 0 0 22px; max-width: 760px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin-bottom: 34px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
   .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
   .card p { margin: 0; color: #c9c9c9; font-size: .95rem; }
-
-  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 14px; }
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 26px; display: grid; gap: 14px; }
   ol.steps li { counter-increment: s; position: relative; padding: 14px 18px 14px 62px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   ol.steps li::before { content: counter(s); position: absolute; left: 16px; top: 12px; width: 32px; height: 32px; border-radius: 50%; background: var(--gold); color: #1a1a1a; font-weight: 700; display: grid; place-items: center; }
   code { background: #0d0d0d; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: .9em; color: var(--best); }
-
   .shots { display: grid; gap: 28px; }
   figure { margin: 0; }
-  figcaption { color: var(--dim); font-size: .9rem; margin-top: 8px; }
-  figure.app img { max-width: 902px; width: 100%; margin: 0 auto; }
-  figure.app figcaption { max-width: 902px; margin-left: auto; margin-right: auto; }
-  figure.live img { max-width: 600px; width: 100%; margin: 0 auto; }
-  figure.live figcaption { max-width: 600px; margin-left: auto; margin-right: auto; }
-
+  figure img { margin: 0 auto; }
+  figcaption { color: var(--dim); font-size: .9rem; margin: 8px auto 0; }
+  figure.app img, figure.app figcaption { max-width: 902px; }
+  figure.live img, figure.live figcaption { max-width: 420px; }
+  figure.table img, figure.table figcaption { max-width: 630px; }
+  figure.map img, figure.map figcaption { max-width: 780px; }
   details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin-bottom: 10px; }
   summary { cursor: pointer; font-weight: 600; }
   details p { margin: 10px 0 2px; color: #c9c9c9; }
-
   footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 28px 0 40px; color: var(--dim); font-size: .88rem; text-align: center; }
   footer p { margin: 4px 0; }
 </style>
@@ -71,129 +75,124 @@
 <header>
   <div class="wrap nav">
     <a class="brand" href="#top">StatTracker</a>
-    <a class="link" href="#features"><span class="l en">Features</span><span class="l de">Funktionen</span></a>
-    <a class="link" href="#screenshots"><span class="l en">Screenshots</span><span class="l de">Bilder</span></a>
-    <a class="link" href="#start"><span class="l en">Quick start</span><span class="l de">Schnellstart</span></a>
+    <a class="link" href="#ingame">In game</a>
+    <a class="link" href="#pc">On your PC</a>
+    <a class="link" href="#start">Quick start</a>
+    <a class="link" href="#faq">FAQ</a>
     <a class="link" href="https://github.com/Wewoc/WoW-StatTracker">GitHub</a>
-    <div class="lang" role="group" aria-label="Language / Sprache">
-      <button type="button" data-set="de" aria-pressed="false">DE</button>
-      <button type="button" data-set="en" aria-pressed="true">EN</button>
-    </div>
+    <a class="lang" href="de/" hreflang="de" lang="de">Deutsch</a>
   </div>
 </header>
 
 <main id="top">
   <div class="wrap hero">
-    <h1><span class="en">Compare your WoW characters,<br>side by side.</span><span class="de">Vergleiche deine WoW-Charaktere,<br>Seite an Seite.</span></h1>
-    <p class="lead">
-      <span class="en">StatTracker reads the game statistics of your World of Warcraft characters through a small addon, keeps every scan in a local database and shows them in a page inside its own window, in your browser or in Excel. Everything stays on your computer.</span>
-      <span class="de">StatTracker liest die Spielstatistiken deiner World-of-Warcraft-Charaktere über ein kleines Addon aus, speichert jeden Scan in einer lokalen Datenbank und zeigt sie auf einer Seite im eigenen Fenster, im Browser oder in Excel. Alles bleibt auf deinem Rechner.</span>
-    </p>
+    <h1>Track and compare your World of Warcraft characters</h1>
+    <p class="lead">A free WoW addon that shows statistics, time per zone, gathering and a map in game - and a Windows program that keeps the history and compares all your characters. Everything stays on your computer.</p>
     <div class="btns">
-      <a class="btn primary" href="https://github.com/Wewoc/WoW-StatTracker/releases/latest"><span class="en">Download for Windows</span><span class="de">Für Windows herunterladen</span></a>
-      <a class="btn ghost" href="https://github.com/Wewoc/WoW-StatTracker"><span class="en">View on GitHub</span><span class="de">Auf GitHub ansehen</span></a>
+      <a class="btn primary" href="https://github.com/Wewoc/WoW-StatTracker/releases/latest">Download for Windows</a>
+      <a class="btn ghost" href="https://www.curseforge.com/wow/addons/stattracker">Get the addon on CurseForge</a>
     </div>
-    <img class="shot en" src="images/stats-en.png" width="1920" height="1140" alt="The StatTracker stats page: five Top 5 tiles at the top, below them a table comparing five characters, the best value of each row highlighted in green.">
-    <img class="shot de" src="images/stats-de.png" width="1920" height="1140" alt="Die StatTracker-Statistikseite: oben fünf Top-5-Kacheln, darunter eine Tabelle, die fünf Charaktere vergleicht, der beste Wert jeder Zeile ist grün hervorgehoben.">
-    <p class="note"><span class="en">All screenshots show invented demo data - made-up characters, realms and numbers. Only the item pictures in the Character screenshot are the game's own (© Blizzard Entertainment).</span><span class="de">Alle Bilder zeigen erfundene Demodaten - ausgedachte Charaktere, Realms und Zahlen. Nur die Item-Bilder im Screenshot des Charakterbereichs stammen aus dem Spiel (© Blizzard Entertainment).</span></p>
+    <img class="shot" src="images/stats-en.png" width="1920" height="1140" alt="StatTracker page comparing five WoW characters: five Top 5 tiles and a table with the best value of each row highlighted">
+    <p class="note">All screenshots show invented demo data - made-up characters, realms and numbers. Only the item pictures and the maps in them are the game's own (© Blizzard Entertainment).</p>
   </div>
 
-  <section id="features">
+  <section id="ingame">
     <div class="wrap">
-      <h2><span class="en">What it does</span><span class="de">Was es kann</span></h2>
+      <h2>In game: the addon</h2>
+      <p class="intro">The addon works on its own, without the program. It records from the day you install it.</p>
       <div class="grid">
-        <div class="card"><h3><span class="en">Compare characters</span><span class="de">Charaktere vergleichen</span></h3>
-          <p><span class="en">Search with suggestions while you type, filter by category, show only differences, sort by any character. The best value in a row is highlighted. One button selects or deselects all characters. Race, class and level are shown under each name.</span><span class="de">Suchen mit Vorschlägen beim Tippen, nach Kategorie filtern, nur Unterschiede zeigen, nach jedem Charakter sortieren. Der beste Wert einer Zeile ist hervorgehoben. Ein Knopf wählt alle Charaktere an oder ab. Rasse, Klasse und Level stehen unter jedem Namen.</span></p></div>
-        <div class="card"><h3><span class="en">Top 5</span><span class="de">Top 5</span></h3>
-          <p><span class="en">Five tiles at the top of the page, each with one value you chose: a statistic, summed up, averaged or as a maximum over all characters, one class, race, faction or realm, or one character. A tile says how many characters it is made of when some had no number, and where there is none it says so. Set in a tab of the program: type a part of the name and pick it from the list.</span><span class="de">Fünf Kacheln oben auf der Seite, jede mit einem Wert, den du wählst: eine Statistik, als Summe, Durchschnitt oder Maximum über alle Charaktere, eine Klasse, Rasse, Fraktion oder einen Realm oder einen einzelnen Charakter. Eine Kachel sagt, aus wie vielen Charakteren sie besteht, wenn einige keine Zahl hatten, und wo es keine gibt, steht das da. Eingestellt in einem Reiter des Programms: einen Teil des Namens tippen und aus der Liste wählen.</span></p></div>
-        <div class="card"><h3><span class="en">Leave out or delete characters</span><span class="de">Charaktere weglassen oder löschen</span></h3>
-          <p><span class="en">In a tab of its own, leave characters out of the page, the history pages and the Excel file - by class, race, faction, realm, level or one by one - without losing anything: the database keeps every scan, and a rule can be taken away again. Or delete a character from the database for good, after a question and with a copy made first; a blacklist keeps the next read from bringing it back.</span><span class="de">In einem eigenen Reiter Charaktere aus der Seite, den Verlaufsseiten und der Excel-Datei weglassen - nach Klasse, Rasse, Fraktion, Realm, Level oder einzeln - ohne etwas zu verlieren: Die Datenbank behält jeden Scan, und eine Regel lässt sich wieder entfernen. Oder einen Charakter endgültig aus der Datenbank löschen, nach einer Rückfrage und mit vorheriger Kopie; eine Blacklist verhindert, dass das nächste Einlesen ihn zurückholt.</span></p></div>
-        <div class="card"><h3><span class="en">Groups</span><span class="de">Gruppen</span></h3>
-          <p><span class="en">Group the characters by class, race, faction or realm and see the number of characters, the average level, the played time and the rates per hour of each group. Any other numeric statistic can be added as a column (sum, average or maximum). A character without a recorded class or race is listed as "unknown" - nothing is guessed.</span><span class="de">Gruppiere die Charaktere nach Klasse, Rasse, Fraktion oder Realm und sieh Anzahl, Durchschnittslevel, Spielzeit und Raten pro Stunde je Gruppe. Jede andere Statistik mit Zahl lässt sich als Spalte hinzufügen (Summe, Durchschnitt oder Maximum). Ein Charakter ohne erfasste Klasse oder Rasse steht unter „unbekannt“ - es wird nichts geraten.</span></p></div>
-        <div class="card"><h3><span class="en">Rates per hour played</span><span class="de">Raten pro Spielstunde</span></h3>
-          <p><span class="en">Creatures killed, honorable kills, deaths and gold per hour of played time - for each character and as a total over all of them. If a number cannot be worked out, the page says why instead of guessing.</span><span class="de">Getötete Kreaturen, Ehrenhafte Siege, Tode und Gold pro Spielstunde - je Charakter und insgesamt über alle. Lässt sich eine Zahl nicht berechnen, nennt die Seite den Grund, statt zu raten.</span></p></div>
-        <div class="card"><h3><span class="en">Added lately</span><span class="de">Zuletzt dazugekommen</span></h3>
-          <p><span class="en">What each character gained since an earlier scan: creatures killed, killing blows, deaths, gold and levels, with the value per hour of play in between.</span><span class="de">Was jeder Charakter seit einem früheren Scan dazubekommen hat: getötete Kreaturen, Todesstöße, Tode, Gold und Level, mit dem Wert pro Spielstunde dazwischen.</span></p></div>
-        <div class="card"><h3><span class="en">Play sessions</span><span class="de">Spielsitzungen</span></h3>
-          <p><span class="en">How often and how long you play each character: number of sessions, average and total duration, and the latest session with its change of gold. Two heatmaps show when you play: by weekday and time of day, and as a calendar. The addon records them (0.3.0 and later).</span><span class="de">Wie oft und wie lange du jeden Charakter spielst: Zahl der Sitzungen, durchschnittliche und gesamte Dauer und die letzte Sitzung mit ihrer Gold-Änderung. Zwei Heatmaps zeigen, wann du spielst: nach Wochentag und Uhrzeit und als Kalender. Das Addon zeichnet sie auf (ab 0.3.0).</span></p></div>
-        <div class="card"><h3><span class="en">Charts over time</span><span class="de">Verlauf im Diagramm</span></h3>
-          <p><span class="en">Every character with at least two scans gets its own page: pick up to ten statistics and see them as lines over your scans, as absolute values or as an index (first or last value = 100). Gold is shown in gold and played time in hours; a scan without a number leaves a gap instead of a made-up value. The page also shows the item level over time and the equipment of every scan, compared with the previous one, with the item pictures read from your own game files. From the play sessions the addon records it also draws your gold balance and the gold received and spent per session.</span><span class="de">Jeder Charakter mit mindestens zwei Scans bekommt eine eigene Seite: bis zu zehn Statistiken auswählen und als Linien über deine Scans ansehen, absolut oder als Index (erster oder letzter Wert = 100). Gold wird in Gold gezeigt, Spielzeit in Stunden; ein Scan ohne Zahl hinterlässt eine Lücke statt einer ausgedachten Zahl. Die Seite zeigt auch das Itemlevel im Verlauf und die Ausrüstung jedes Scans, verglichen mit dem vorigen, mit den Item-Bildern, die aus deinen eigenen Spieldateien gelesen werden. Aus den Spielsitzungen, die das Addon aufzeichnet, zeichnet sie außerdem deinen Kontostand und das Gold, das je Sitzung eingenommen und ausgegeben wurde.</span></p></div>
-        <div class="card"><h3><span class="en">Excel export</span><span class="de">Excel-Export</span></h3>
-          <p><span class="en">One sheet per game version with a column per character, units for gold and played time, and the best values marked.</span><span class="de">Ein Blatt pro Spielversion mit einer Spalte je Charakter, Einheiten für Gold und Spielzeit und markierten Bestwerten.</span></p></div>
-        <div class="card"><h3><span class="en">History in a local database</span><span class="de">Historie in lokaler Datenbank</span></h3>
-          <p><span class="en">Every scan is kept, so old numbers are not lost when you scan again. No account, no cloud.</span><span class="de">Jeder Scan bleibt erhalten, alte Zahlen gehen beim nächsten Scan nicht verloren. Kein Konto, keine Cloud.</span></p></div>
-        <div class="card"><h3><span class="en">Per game version</span><span class="de">Pro Spielversion</span></h3>
-          <p><span class="en">Only Retail is enabled by default. WoW Forever can be enabled in the settings; game versions that are not tested yet are greyed out there. Each one gets its own database and page.</span><span class="de">Standardmäßig ist nur Retail aktiv. WoW Forever lässt sich in den Einstellungen aktivieren; noch nicht getestete Spielversionen stehen dort ausgegraut. Jede hat eigene Datenbank und Seite.</span></p></div>
-        <div class="card"><h3><span class="en">Live window in game</span><span class="de">Live-Fenster im Spiel</span></h3>
-          <p><span class="en">The addon alone shows a small window for the character you play: five statistics with the change since login, session gold, played time and rates per hour. <code>/statlive</code> shows or hides it. No program needed; it only reads what the game gives, and a value the game does not give reads "no value", never 0.</span><span class="de">Das Addon allein zeigt ein kleines Fenster für den Charakter, den du spielst: fünf Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit und Raten pro Stunde. <code>/statlive</code> blendet es ein oder aus. Kein Programm nötig; es liest nur, was das Spiel liefert, und ein Wert, den das Spiel nicht liefert, steht als „kein Wert“ da, nie als 0.</span></p></div>
-        <div class="card"><h3><span class="en">Addon at the click of a button</span><span class="de">Addon per Knopfdruck</span></h3>
-          <p><span class="en">Install, update and uninstall the addon from the app; the interface number is set automatically. A gentle scan is spread over about 10 seconds, so the game does not freeze.</span><span class="de">Addon in der App installieren, aktualisieren und deinstallieren; die Interface-Nummer wird automatisch gesetzt. Der Scan ist auf etwa 10 Sekunden gestreckt, das Spiel friert nicht ein.</span></p></div>
-        <div class="card"><h3><span class="en">A window of its own</span><span class="de">Ein eigenes Fenster</span></h3>
-          <p><span class="en">The stats page is shown inside the program, so there is no browser to set up. Six colour schemes; presets are kept in the settings. A button opens a snapshot of what the window shows in your browser, to look at or to pass on.</span><span class="de">Die Statistik-Seite wird im Programm gezeigt, ein Browser muss nicht eingerichtet werden. Sechs Farbschemata; Voreinstellungen liegen in den Einstellungen. Ein Knopf öffnet eine Momentaufnahme dessen, was das Fenster zeigt, im Browser, zum Ansehen oder Weitergeben.</span></p></div>
-        <div class="card"><h3><span class="en">German and English</span><span class="de">Deutsch und Englisch</span></h3>
-          <p><span class="en">The window, the stats page and the Excel file follow the language you pick. Portable, with checksum-verified self-updates and automatic rollback.</span><span class="de">Fenster, Statistik-Seite und Excel-Datei folgen der gewählten Sprache. Portabel, mit prüfsummengesicherten Selbst-Updates und automatischem Rollback.</span></p></div>
+        <div class="card"><h3>Live window</h3>
+          <p>A small window for the character you play: statistics with the change since login, session gold, played time, rates per hour, your current zone and what you gathered. <code>/statlive</code> shows or hides it.</p></div>
+        <div class="card"><h3>Time per zone and gathering</h3>
+          <p>How long you were in each zone, with the AFK time in it, and what you gathered there: herbs, ore, leather, fish and disenchanted materials. The button <em>Details</em> lists it for this session or in total.</p></div>
+        <div class="card"><h3>Map of where you were</h3>
+          <p>The button <em>Map</em> opens the continents in grey with your zones lit up from yellow (little) to red (much), by time or by what you gathered.</p></div>
+      </div>
+      <div class="shots">
+        <figure class="live">
+          <img class="shot" loading="lazy" src="images/live-en.png" width="792" height="696" alt="WoW addon live window with statistics, gold, played time, current zone, gathering and the buttons Details and Map">
+          <figcaption>The live window in game. Illustration with invented demo values, not a screenshot of the game.</figcaption>
+        </figure>
+        <figure class="table">
+          <img class="shot" loading="lazy" src="images/details-en.png" width="1260" height="568" alt="Details window of the addon: time, AFK time, herbs, ore, leather and fish per zone">
+          <figcaption>The details of all zones. Illustration with invented demo values, not a screenshot of the game.</figcaption>
+        </figure>
+        <figure class="map">
+          <img class="shot" loading="lazy" src="images/addonmap-en.png" width="1554" height="1172" alt="Map window of the addon: a grey WoW continent with the visited zones lit from orange to red">
+          <figcaption>The map in game, in its dark look. Illustration with invented demo values, not a screenshot of the game. Map © Blizzard Entertainment.</figcaption>
+        </figure>
       </div>
     </div>
   </section>
 
-  <section id="screenshots">
+  <section id="pc">
     <div class="wrap">
-      <h2><span class="en">Screenshots</span><span class="de">Bilder</span></h2>
+      <h2>On your PC: the program</h2>
+      <p class="intro">StatTracker for Windows reads what the addon saved, keeps it in a local database and shows it as pages in its own window, in your browser or in Excel.</p>
+      <div class="grid">
+        <div class="card"><h3>Compare characters</h3>
+          <p>All your characters side by side: search, filter by category, show only differences, sort, and see the best value of each row.</p></div>
+        <div class="card"><h3>Zones and heat map</h3>
+          <p>A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red.</p></div>
+        <div class="card"><h3>Gold, kills and deaths per hour</h3>
+          <p>Rates per hour played for each character and as a total, and what was added since an earlier scan. If a number cannot be worked out, the page says why.</p></div>
+        <div class="card"><h3>Play time and sessions</h3>
+          <p>How often and how long you play each character, with two heatmaps: by weekday and time of day, and as a calendar.</p></div>
+        <div class="card"><h3>History charts and equipment</h3>
+          <p>A page per character: statistics, item level and gold balance over time, and the equipment of every scan compared with the one before.</p></div>
+        <div class="card"><h3>Top 5, groups and Excel</h3>
+          <p>Five tiles of your choice, groups by class, race, faction or realm, and an Excel export.</p></div>
+        <div class="card"><h3>Your data stays with you</h3>
+          <p>Every scan is kept in a local database. No account, no cloud. Characters can be left out or deleted.</p></div>
+      </div>
       <div class="shots">
+        <figure>
+          <img class="shot" loading="lazy" src="images/map-en.png" width="1872" height="820" alt="Heat map of World of Warcraft zones: two continents, the visited zones colored from yellow to red by time">
+          <figcaption>Where you were and for how long, or where you gathered how much. Map © Blizzard Entertainment.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/zones-en.png" width="1920" height="1140" alt="Table of zones with time, AFK time and gathered herbs, ore, leather and fish">
+          <figcaption>Time and gathering per zone.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/compare-en.png" width="1920" height="1140" alt="The stats page with one character deselected and the table sorted by a character">
+          <figcaption>Compare your characters; the best value of each row is green.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/groups-en.png" width="1920" height="1200" alt="Groups block: characters grouped by faction with level, played time and rates per hour">
+          <figcaption>Groups by class, race, faction or realm.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/rates-en.png" width="1920" height="1140" alt="Rates per hour played: creatures killed, honorable kills, deaths and gold">
+          <figcaption>Rates per hour played, per character and in total.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/recent-en.png" width="1920" height="1140" alt="Added lately: gains of each character since an earlier scan">
+          <figcaption>What was added since an earlier scan.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/sessions-en.png" width="1920" height="1710" alt="Play sessions per character with a heatmap by weekday and time of day and a calendar">
+          <figcaption>Play sessions and when you play.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/history-en.png" width="1920" height="1320" alt="History page of one character: statistics over twelve scans">
+          <figcaption>Follow statistics over your scans.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/balance-en.png" width="1920" height="1320" alt="Gold balance of one character over the play sessions">
+          <figcaption>The gold balance over your play sessions.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="images/character-en.png" width="1920" height="1650" alt="Equipment of a character with item level, enchantments and stats, compared with the previous scan">
+          <figcaption>The equipment of one scan; changed slots are marked. Item pictures © Blizzard Entertainment.</figcaption>
+        </figure>
         <figure class="app">
-          <img class="shot en" loading="lazy" src="images/app-en.png" width="1770" height="1080" alt="The StatTracker window, Settings tab: WoW folder and account, the options with the colour scheme, an Addon group (game version, install and uninstall) and the actions to read the data and export to Excel, and a log. Two more tabs are Page and Top 5.">
-          <img class="shot de" loading="lazy" src="images/app-de.png" width="1770" height="1080" alt="Das StatTracker-Fenster, Reiter Einstellungen: WoW-Ordner und Account, die Optionen mit dem Farbschema, eine Gruppe Addon (Spielversion, installieren und deinstallieren) und die Aktionen zum Einlesen der Daten und zum Excel-Export sowie ein Protokoll. Zwei weitere Reiter sind Seite und Top 5.">
-          <figcaption><span class="en">The program window: pick the WoW folder and account, install the addon for a game version, read the data of all enabled game versions and open the pages - they appear in the Page tab, with a choice of the game version above them, so no browser is needed.</span><span class="de">Das Programmfenster: WoW-Ordner und Account wählen, das Addon für eine Spielversion installieren, die Daten aller aktivierten Spielversionen einlesen und Seiten öffnen - sie erscheinen im Reiter Seite, die Spielversion wählst du darüber, ein Browser ist nicht nötig.</span></figcaption>
+          <img class="shot" loading="lazy" src="images/app-en.png" width="1770" height="1080" alt="The StatTracker program window: WoW folder, account, addon install and the button to read the data">
+          <figcaption>The program window.</figcaption>
         </figure>
         <figure class="app">
-          <img class="shot en" loading="lazy" src="images/top5-en.png" width="1770" height="612" alt="The Top 5 tab of the StatTracker window: the choice of the game version above five rows, each with a statistic, how the value is combined, for whom it is and the choice; below them the button Save and write the page again.">
-          <img class="shot de" loading="lazy" src="images/top5-de.png" width="1770" height="612" alt="Der Reiter Top 5 des StatTracker-Fensters: die Wahl der Spielversion über fünf Zeilen, jede mit Statistik, Zusammenfassung des Werts, für wen er gilt und der Auswahl; darunter der Knopf Speichern und Seite neu schreiben.">
-          <figcaption><span class="en">The Top 5 tab: choose the game version, type a part of the name of a statistic and pick it from the list, choose how it is combined and for whom, then save - the five tiles at the top of the page of that version show the values.</span><span class="de">Der Reiter Top 5: Spielversion wählen, einen Teil des Namens einer Statistik tippen und aus der Liste wählen, Zusammenfassung und Bereich wählen, speichern - die fünf Kacheln oben auf der Seite dieser Version zeigen die Werte.</span></figcaption>
-        </figure>
-        <figure class="live">
-          <img class="shot en" loading="lazy" src="images/live-en.png" width="792" height="584" alt="Illustration of the live window of the addon: five statistics with the change since login, session gold, played time, rates per hour and the age of the last scan. Invented demo values, drawn from the texts of the addon.">
-          <img class="shot de" loading="lazy" src="images/live-de.png" width="792" height="584" alt="Illustration des Live-Fensters des Addons: fünf Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit, Raten pro Stunde und das Alter des letzten Scans. Erfundene Demo-Werte, aus den Texten des Addons gezeichnet.">
-          <figcaption><span class="en">The live window in game, opened with <code>/statlive</code>. This is an illustration with invented demo values, drawn from the texts the addon writes - not a screenshot of the game, where the look differs.</span><span class="de">Das Live-Fenster im Spiel, geöffnet mit <code>/statlive</code>. Das ist eine Illustration mit erfundenen Demo-Werten, aus den Texten gezeichnet, die das Addon schreibt - kein Screenshot des Spiels, dort sieht es anders aus.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/compare-en.png" width="1920" height="1140" alt="The stats page with one character deselected and the table sorted by a character.">
-          <img class="shot de" loading="lazy" src="images/compare-de.png" width="1920" height="1140" alt="Die Statistik-Seite mit einem abgewählten Charakter und nach einem Charakter sortierter Tabelle.">
-          <figcaption><span class="en">The stats page with one character deselected and the table sorted by the first character; the best value of each row is green.</span><span class="de">Die Statistik-Seite mit einem abgewählten Charakter, sortiert nach dem ersten Charakter; der beste Wert jeder Zeile ist grün.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/groups-en.png" width="1920" height="1200" alt="The stats page with the Groups block open: characters grouped by faction with the number of characters, average level, played time, rates per hour and two added statistics, and a total row.">
-          <img class="shot de" loading="lazy" src="images/groups-de.png" width="1920" height="1200" alt="Die Statistik-Seite mit geöffnetem Gruppen-Block: Charaktere nach Fraktion gruppiert mit Anzahl, Durchschnittslevel, Spielzeit, Raten pro Stunde und zwei hinzugefügten Statistiken sowie einer Gesamtzeile.">
-          <figcaption><span class="en">The Groups block: here by faction, with two more statistics added as columns. Where a number is missing for a character, the cell says how many characters it is made of.</span><span class="de">Der Gruppen-Block: hier nach Fraktion, mit zwei weiteren Statistiken als Spalten. Fehlt bei einem Charakter eine Zahl, sagt die Zelle, aus wie vielen Charakteren sie besteht.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/rates-en.png" width="1920" height="1140" alt="The stats page with the rates block open: creatures killed, honorable kills, deaths and gold per hour for each character and as a total; one character shows why it has no rate.">
-          <img class="shot de" loading="lazy" src="images/rates-de.png" width="1920" height="1140" alt="Die Statistik-Seite mit geöffnetem Raten-Block: getötete Kreaturen, Ehrenhafte Siege, Tode und Gold pro Stunde je Charakter und insgesamt; bei einem Charakter steht, warum es keine Rate gibt.">
-          <figcaption><span class="en">Rates per hour played, per character and as a total over all of them. A character with too little played time gets no rate, and the page says why.</span><span class="de">Raten pro Spielstunde, je Charakter und insgesamt über alle. Ein Charakter mit zu wenig Spielzeit bekommt keine Rate, die Seite nennt den Grund.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/recent-en.png" width="1920" height="1140" alt="The stats page with the Added lately block open: for each character the scan it is compared with and the gains in levels, creatures killed, killing blows, deaths and gold, with the value per hour of play.">
-          <img class="shot de" loading="lazy" src="images/recent-de.png" width="1920" height="1140" alt="Die Statistik-Seite mit geöffnetem Block Zuletzt dazugekommen: je Charakter der verglichene Scan und der Zuwachs an Level, getöteten Kreaturen, Todesstößen, Toden und Gold, mit dem Wert pro Spielstunde.">
-          <figcaption><span class="en">Added lately: what each character gained since an earlier scan, and how fast, measured in hours of play.</span><span class="de">Zuletzt dazugekommen: was jeder Charakter seit einem früheren Scan dazubekommen hat und wie schnell, gemessen in Spielstunden.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/sessions-en.png" width="1920" height="1710" alt="The stats page with the blocks Sessions and When I play open: number and duration of the play sessions per character, below them a heatmap by weekday and time of day and a calendar.">
-          <img class="shot de" loading="lazy" src="images/sessions-de.png" width="1920" height="1710" alt="Die Statistik-Seite mit den geöffneten Blöcken Sitzungen und Wann ich spiele: Zahl und Dauer der Spielsitzungen je Charakter, darunter eine Heatmap nach Wochentag und Uhrzeit und ein Kalender.">
-          <figcaption><span class="en">Play sessions and heatmaps: how often and how long each character was played, and when.</span><span class="de">Spielsitzungen und Heatmaps: wie oft und wie lange jeder Charakter gespielt wurde, und wann.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/history-en.png" width="1920" height="1320" alt="The history page of one character: four statistics shown as an index over twelve scans, with the list of all statistics on the left.">
-          <img class="shot de" loading="lazy" src="images/history-de.png" width="1920" height="1320" alt="Die Verlaufsseite eines Charakters: vier Statistiken als Index über zwölf Scans, links die Liste aller Statistiken.">
-          <figcaption><span class="en">The history page of a character: pick statistics from the list and follow them over your scans, here as an index. Nothing is filled in between two scans.</span><span class="de">Die Verlaufsseite eines Charakters: Statistiken aus der Liste wählen und über die Scans verfolgen, hier als Index. Zwischen zwei Scans wird nichts aufgefüllt.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/balance-en.png" width="1920" height="1320" alt="The history page of one character showing the gold balance over the play sessions as a line.">
-          <img class="shot de" loading="lazy" src="images/balance-de.png" width="1920" height="1320" alt="Die Verlaufsseite eines Charakters mit dem Kontostand über die Spielsitzungen als Linie.">
-          <figcaption><span class="en">The gold balance on the history page: the amount at the start and at the end of every session.</span><span class="de">Der Kontostand auf der Verlaufsseite: der Stand zu Beginn und am Ende jeder Sitzung.</span></figcaption>
-        </figure>
-        <figure>
-          <img class="shot en" loading="lazy" src="images/character-en.png" width="1920" height="1650" alt="The history page of one character with the Character block open: sixteen equipment slots, each with the picture of the item, its name, item level, upgrade track, enchantment and stats; slots that changed since the previous scan are marked, and the sum of the secondary stats is below.">
-          <img class="shot de" loading="lazy" src="images/character-de.png" width="1920" height="1650" alt="Die Verlaufsseite eines Charakters mit geöffnetem Bereich Charakter: sechzehn Ausrüstungsslots, jeweils mit Bild und Name des Items, Itemlevel, Aufwertungsspur, Verzauberung und Werten; seit dem vorigen Scan geänderte Slots sind markiert, darunter die Summe der Zweitwerte.">
-          <figcaption><span class="en">The Character block of the history page: the equipment of one scan, arranged like the character screen of the game, compared with the previous scan. Changed slots have a gold edge. The item pictures are the game's own, read from the game files of an installation (© Blizzard Entertainment); the characters, items and numbers are invented.</span><span class="de">Der Bereich Charakter der Verlaufsseite: die Ausrüstung eines Scans, angeordnet wie der Charakterbildschirm des Spiels, verglichen mit dem vorigen Scan. Geänderte Slots haben einen goldenen Rand. Die Item-Bilder stammen aus dem Spiel, gelesen aus den Spieldateien einer Installation (© Blizzard Entertainment); die Charaktere, Items und Zahlen sind erfunden.</span></figcaption>
+          <img class="shot" loading="lazy" src="images/top5-en.png" width="1770" height="612" alt="The Top 5 tab: five rows to choose the tiles of the stats page">
+          <figcaption>Choose your five tiles.</figcaption>
         </figure>
       </div>
     </div>
@@ -201,12 +200,13 @@
 
   <section id="start">
     <div class="wrap">
-      <h2><span class="en">Quick start</span><span class="de">Schnellstart</span></h2>
+      <h2>Quick start</h2>
+      <p class="intro">Only in game: install the addon from <a href="https://www.curseforge.com/wow/addons/stattracker">CurseForge</a> or your addon manager, log in and type <code>/statlive</code>. With the program:</p>
       <ol class="steps">
-        <li><span class="en"><strong>Download</strong> <code>StatTracker.zip</code> from the latest release and unpack it into your own folder, for example <code>Documents\StatTracker</code> (not <code>C:\Program Files</code>). Start <code>StatTracker.exe</code>. No Python needed. The download is about 160 MB because the program carries its own browser engine.</span><span class="de"><strong>Lade</strong> <code>StatTracker.zip</code> aus dem neuesten Release und entpacke sie in einen eigenen Ordner, zum Beispiel <code>Dokumente\StatTracker</code> (nicht <code>C:\Program Files</code>). Starte <code>StatTracker.exe</code>. Python ist nicht nötig. Der Download ist etwa 160 MB groß, weil das Programm seine eigene Browser-Engine mitbringt.</span></li>
-        <li><span class="en">Choose your <strong>WoW folder</strong> and the account, then pick the game version and click <strong>Install / update addon</strong>.</span><span class="de">Wähle deinen <strong>WoW-Ordner</strong> und den Account, dann die Spielversion und klicke auf <strong>Addon installieren / aktualisieren</strong>.</span></li>
-        <li><span class="en">In game, once per character: <code>/statscan</code>. Wait for "Stat sync done" (about 10 seconds), then <code>/reload</code> or log out.</span><span class="de">Im Spiel, einmal pro Charakter: <code>/statscan</code>. Auf „Stat-Sync fertig“ warten (etwa 10 Sekunden), dann <code>/reload</code> oder ausloggen.</span></li>
-        <li><span class="en"><strong>Read + open</strong> - it reads every enabled game version and shows the pages in the Page tab - or <strong>Export to Excel</strong>.</span><span class="de"><strong>Einlesen + öffnen</strong> - es liest jede aktivierte Spielversion und zeigt die Seiten im Reiter Seite - oder <strong>Excel exportieren</strong>.</span></li>
+        <li><strong>Download</strong> <code>StatTracker.zip</code> from the latest release, unpack it into your own folder (not <code>C:\Program Files</code>) and start <code>StatTracker.exe</code>. No Python needed; the download is about 160 MB because it carries its own browser engine.</li>
+        <li>Choose your <strong>WoW folder</strong> and the account, then the game version, and click <strong>Install / update addon</strong>.</li>
+        <li>In game, once per character: <code>/statscan</code>. Wait for "Stat sync done", then <code>/reload</code> or log out.</li>
+        <li><strong>Read + open</strong> in the program, or <strong>Export to Excel</strong>.</li>
       </ol>
     </div>
   </section>
@@ -214,51 +214,31 @@
   <section id="faq">
     <div class="wrap">
       <h2>FAQ</h2>
-      <details><summary><span class="en">Is my data sent anywhere?</span><span class="de">Werden meine Daten irgendwohin gesendet?</span></summary>
-        <p><span class="en">No. Statistics, database and pages stay in the <code>data</code> folder next to the program. The only network requests are the optional checks for a new release of the program and of the addon on GitHub (and the downloads you start), which send no personal data. You can switch the checks off in the settings.</span><span class="de">Nein. Statistiken, Datenbank und Seiten bleiben im Ordner <code>data</code> neben dem Programm. Die einzigen Netzwerkanfragen sind die optionalen Prüfungen auf ein neues Release von Programm und Addon bei GitHub (und die Downloads, die du auslöst); sie senden keine persönlichen Daten. In den Einstellungen lassen sich die Prüfungen abschalten.</span></p></details>
-      <details><summary><span class="en">Where do the item pictures come from?</span><span class="de">Woher kommen die Item-Bilder?</span></summary>
-        <p><span class="en">From the game files of your own WoW installation: when you read the data, StatTracker looks up the pictures of the items your characters wore, read-only and on your computer, and keeps them in the <code>data</code> folder. You can switch this off in the settings. The pictures belong to Blizzard Entertainment; they are not part of StatTracker, and a history page you pass on contains the ones it shows.</span><span class="de">Aus den Spieldateien deiner eigenen WoW-Installation: Beim Einlesen sucht StatTracker die Bilder der Gegenstände, die deine Charaktere getragen haben, nur lesend und auf deinem Rechner, und legt sie im Ordner <code>data</code> ab. In den Einstellungen lässt sich das abschalten. Die Bilder gehören Blizzard Entertainment; sie sind nicht Teil von StatTracker, und eine Verlaufsseite, die du weitergibst, enthält die Bilder, die sie zeigt.</span></p></details>
-      <details><summary><span class="en">Why is the download so large?</span><span class="de">Warum ist der Download so groß?</span></summary>
-        <p><span class="en">The program shows the stats page in its own window and brings the browser engine for that (Qt WebEngine, based on Chromium), about 160 MB. In return you need no browser setup, and the page can react to what you do. An update downloads the whole file; your <code>data</code> folder is never touched. The licenses of the parts of others are in the <code>info</code> folder of the release.</span><span class="de">Das Programm zeigt die Statistik-Seite in einem eigenen Fenster und bringt dafür die Browser-Engine mit (Qt WebEngine, auf Chromium aufbauend), etwa 160 MB. Dafür brauchst du keine Browser-Einrichtung, und die Seite kann auf deine Eingaben reagieren. Ein Update lädt die ganze Datei; dein Ordner <code>data</code> wird nie angefasst. Die Lizenzen der Teile von anderen stehen im Ordner <code>info</code> des Releases.</span></p></details>
-      <details><summary><span class="en">Which game versions work?</span><span class="de">Welche Spielversionen funktionieren?</span></summary>
-        <p><span class="en"><strong>Retail</strong> and <strong>WoW Forever</strong> are tested and work (on Forever not all statistics are unlocked yet, that depends on the character level). <strong>BC Anniversary</strong> is tested and does <em>not</em> work: that game version provides no statistics, so there is nothing to read. All other versions are untested.</span><span class="de"><strong>Retail</strong> und <strong>WoW Forever</strong> sind getestet und funktionieren (bei Forever sind noch nicht alle Statistiken freigeschaltet, das hängt von der Charakterstufe ab). <strong>BC Anniversary</strong> ist getestet und funktioniert <em>nicht</em>: Diese Spielversion stellt keine Statistiken bereit, es gibt also nichts auszulesen. Alle anderen Versionen sind ungetestet.</span></p></details>
-      <details><summary><span class="en">Windows warns about the file.</span><span class="de">Windows warnt vor der Datei.</span></summary>
-        <p><span class="en">The program is not code-signed, so SmartScreen may show a warning: choose <em>More info</em>, then <em>Run anyway</em>. The source code is open, and every update is verified against a published checksum.</span><span class="de">Das Programm ist nicht signiert, daher zeigt SmartScreen eventuell eine Warnung: <em>Weitere Informationen</em>, dann <em>Trotzdem ausführen</em>. Der Quellcode ist offen, und jedes Update wird gegen eine veröffentlichte Prüfsumme geprüft.</span></p></details>
-      <details><summary><span class="en">How do I uninstall it?</span><span class="de">Wie deinstalliere ich es?</span></summary>
-        <p><span class="en">Use <em>Uninstall addon</em> in the app (it asks before touching the data the addon saved inside WoW), then delete the program folder.</span><span class="de">Nutze <em>Addon deinstallieren</em> in der App (sie fragt, bevor sie die vom Addon in WoW gespeicherten Daten anfasst) und lösche danach den Programmordner.</span></p></details>
+      <details><summary>Do I need the program, or is the addon enough?</summary>
+        <p>The addon alone gives you the live window, the details of all zones and the map in game. The program adds the history, the comparison of characters and the charts.</p></details>
+      <details><summary>Which game versions work?</summary>
+        <p><strong>Retail</strong> and <strong>WoW Forever</strong> are tested and work. <strong>BC Anniversary</strong> does <em>not</em> work: it provides no statistics. All other versions are untested.</p></details>
+      <details><summary>Is my data sent anywhere?</summary>
+        <p>No. Statistics, database and pages stay on your computer. The only network requests are the optional checks for a new release on GitHub and the downloads you start.</p></details>
+      <details><summary>Where do the item pictures and maps come from?</summary>
+        <p>From the game files of your own WoW installation, read-only and on your computer. They belong to Blizzard Entertainment and are not part of StatTracker. You can switch the reading off in the settings.</p></details>
+      <details><summary>Windows warns about the file.</summary>
+        <p>The program is not code-signed, so SmartScreen may show a warning: <em>More info</em>, then <em>Run anyway</em>. The source code is open, and every update is verified against a published checksum.</p></details>
+      <details><summary>How do I uninstall it?</summary>
+        <p>Use <em>Uninstall addon</em> in the program (it asks before touching the data the addon saved inside WoW), then delete the program folder.</p></details>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <p>&copy; 2026 Wewoc &middot; <span class="en">GNU General Public License v3.0 or later</span><span class="de">GNU General Public License v3.0 oder neuer</span> &middot; <a href="https://github.com/Wewoc/WoW-StatTracker">GitHub</a></p>
-    <p><span class="en">Provided "as is", without warranty of any kind. Use at your own risk.</span><span class="de">Bereitgestellt „wie besehen“, ohne Gewährleistung jeglicher Art. Nutzung auf eigenes Risiko.</span></p>
-    <p><span class="en">A fan tool. World of Warcraft is a trademark of Blizzard Entertainment, which is not affiliated with this project.</span><span class="de">Ein Fan-Werkzeug. World of Warcraft ist eine Marke von Blizzard Entertainment, die mit diesem Projekt nicht verbunden ist.</span></p>
+    <p>&copy; 2026 Wewoc &middot; GNU General Public License v3.0 or later &middot; <a href="https://github.com/Wewoc/WoW-StatTracker">GitHub</a></p>
+    <p>Provided "as is", without warranty of any kind. Use at your own risk.</p>
+    <p>A fan tool. World of Warcraft is a trademark of Blizzard Entertainment, which is not affiliated with this project.</p>
   </div>
 </footer>
-
 <script>
-(function () {
-  var TITLE = { en: "StatTracker - compare your WoW characters", de: "StatTracker - vergleiche deine WoW-Charaktere" };
-  var root = document.documentElement;
-  function set(lang) {
-    if (lang !== "de" && lang !== "en") lang = "en";
-    root.lang = lang;
-    document.title = TITLE[lang];
-    document.querySelectorAll(".lang button").forEach(function (b) {
-      b.setAttribute("aria-pressed", b.dataset.set === lang ? "true" : "false");
-    });
-    try { localStorage.setItem("lang", lang); } catch (e) { /* storage blocked: the choice just is not remembered */ }
-  }
-  var stored = null;
-  try { stored = localStorage.getItem("lang"); } catch (e) { /* ignore */ }
-  var query = new URLSearchParams(location.search).get("lang");
-  set(query || stored || ((navigator.language || "en").slice(0, 2) === "de" ? "de" : "en"));
-  document.querySelectorAll(".lang button").forEach(function (b) {
-    b.addEventListener("click", function () { set(b.dataset.set); });
-  });
-})();
+if (new URLSearchParams(location.search).get("lang") === "de") location.replace("de/");
 </script>
 </body>
 </html>

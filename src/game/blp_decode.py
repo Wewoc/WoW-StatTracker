@@ -8,7 +8,7 @@
 # .blp file and returns the bytes of a .png file; the caller reads and writes the files.
 #
 # Only what the item icons use is decoded: BLP2, content type 1 (direct), encoding 2 (DXT) with
-# DXT1, DXT3 or DXT5, the largest mip level. Everything else (palette or uncompressed BLP2, JPEG
+# DXT1, DXT3 or DXT5, the largest mip level (the map tiles of map_art also a smaller one). Everything else (palette or uncompressed BLP2, JPEG
 # content, BLP0/BLP1, a damaged or truncated file) raises BlpError, and nothing is guessed: the
 # caller keeps its fallback (the slot symbol) for that icon.
 
@@ -70,8 +70,8 @@ def _block_pixels(kind, block, alpha_depth):
     return pixels
 
 
-def decode(data):
-    """(width, height, RGBA bytes) of the largest level of a BLP2 file. Raises BlpError."""
+def decode(data, level=0):
+    """(width, height, RGBA bytes) of one mip level of a BLP2 file, the largest one unless `level` says otherwise. Raises BlpError."""
     if len(data) < TABLES_END:
         raise BlpError("file too short for a BLP2 header")
     magic, content, encoding, alpha_depth, alpha_encoding, _mips, width, height = HEADER.unpack_from(data)
@@ -85,13 +85,18 @@ def decode(data):
     if not (4 <= width <= MAX_SIDE and 4 <= height <= MAX_SIDE) or width % 4 or height % 4:
         raise BlpError(f"unsupported size {width} x {height}")
 
-    offset = struct.unpack_from("<I", data, OFFSETS_AT)[0]
-    size = struct.unpack_from("<I", data, SIZES_AT)[0]
+    if not 0 <= level <= 15:
+        raise BlpError(f"no mip level {level}")
+    width, height = width >> level, height >> level
+    if width < 4 or height < 4 or width % 4 or height % 4:
+        raise BlpError(f"mip level {level} is {width} x {height}: not decoded")
+    offset = struct.unpack_from("<I", data, OFFSETS_AT + 4 * level)[0]
+    size = struct.unpack_from("<I", data, SIZES_AT + 4 * level)[0]
     expected = (width // 4) * (height // 4) * BLOCK_BYTES[kind]
     if size != expected:
-        raise BlpError(f"first level holds {size} bytes, {expected} expected for {width} x {height} {kind}")
+        raise BlpError(f"mip level {level} holds {size} bytes, {expected} expected for {width} x {height} {kind}")
     if offset < TABLES_END or offset + size > len(data):
-        raise BlpError("first level lies outside the file")
+        raise BlpError(f"mip level {level} lies outside the file")
 
     step = BLOCK_BYTES[kind]
     rgba = bytearray(width * height * 4)

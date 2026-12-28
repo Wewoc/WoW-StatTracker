@@ -396,5 +396,5 @@ def test_template_puts_what_the_character_selection_drives_below_it():
     from pathlib import Path
     html = (Path(__file__).resolve().parent.parent / "src" / "template.html").read_text(encoding="utf-8")
     marks = {"top5": 'data-slot="10"', "rates": 'data-slot="1"', "sessions": 'data-slot="11"', "groups": 'data-slot="2"', "history": 'data-slot="3"', "chars": 'data-slot="4"', "rep": 'data-slot="5"', "table": 'data-slot="8"'}   # written by Python
-    order = [html.index(marks.get(name, f'id="{name}"')) for name in ("top5", "rates", "sessions", "groups", "history", "chars", "rep", "table")]
+    order = [html.index(marks.get(name, f'id="{name}"')) for name in ("top5", "rates", "sessions", "history", "chars", "groups", "rep", "table")]
     assert order == sorted(order)

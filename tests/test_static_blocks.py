@@ -144,5 +144,5 @@ def test_the_written_page_has_both_blocks_in_their_places(tmp_path):
     outputs.write_html(with_app(with_reasons(make_payload())), out)
     page = out.read_text(encoding="utf-8")
     assert '<div data-slot="1"><details class="rates" id="rates">' in page and '<div data-slot="9"><div class="foot" id="foot">' in page
-    assert page.index('data-slot="1"') < page.index('data-slot="2"') < page.index('data-slot="3"') < page.index('data-slot="9"')
+    assert page.index('data-slot="1"') < page.index('data-slot="3"') < page.index('data-slot="2"') < page.index('data-slot="9"')
     assert [layout.INDEX[n][0] for n in (1, 9)] == ["rates", "footer"]

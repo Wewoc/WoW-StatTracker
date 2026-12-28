@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
-# The import of the play sessions (schema 5): the addon keeps one record per session in its own variable StatTrackerSessions, importer.read_session checks a
+# The import of the play sessions (schema 5, their zones schema 6): the addon keeps one record per session in its own variable StatTrackerSessions, importer.read_session checks a
 # record, importer.import_sessions stores it (one row per character and start, updated in place while the session grows, an older state never replaces a newer
 # one), stat_parser.main calls it after the scans. The sessions are an extra: every problem with them is a warning and never stops the scans.
 # The sessions follow the scans where the scans go: importer.fold_chars moves them under a merged key (the same session under both keys: the later end
 # stays) and importer.delete_chars deletes them with their character.
 
+import copy
 import re
 import sqlite3
 from datetime import datetime
@@ -477,7 +478,7 @@ def test_the_parser_reports_a_failed_store_and_keeps_the_scans(tmp_path, capsys,
 
 
 # ---------------------------------------------------------------- sessions that may be missing
-# The addon keeps only the latest 200 sessions of the whole account, the oldest dropped first. A file whose earliest session starts after the end of
+# The addon keeps only a limited number of the latest sessions of the whole account, the oldest dropped first. A file whose earliest session starts after the end of
 # the newest one the database already has no longer reaches back to it: sessions in between may be gone (or the file is a new one).
 DAY = 86400
 START = 1794501092
@@ -607,7 +608,7 @@ def test_a_time_no_calendar_has_is_no_reason_to_stop_the_import(tmp_path, capsys
 def test_the_note_exists_in_both_languages_with_the_same_places():
     for lang, word in (("en", "may be missing"), ("de", "können fehlen")):
         text = i18n.raw("parse_note_sessions_gap", lang)
-        assert word in text and "200" in text
+        assert word in text and "200" not in text                 # the limit depends on the addon version: no number
         shown = text.format(days=7, stop="@@stop@@", start="@@start@@")
         assert shown.count("@@stop@@") == 1 and shown.count("@@start@@") == 1 and " 7 " in shown
 
@@ -634,3 +635,174 @@ def test_touched_uses_the_key_the_session_is_stored_under_and_leaves_out_deleted
 @pytest.mark.parametrize("variable", [None, {"version": 9}, "broken", table({"key": "A-B"})])
 def test_nothing_is_touched_when_nothing_was_stored(conn, variable):
     assert importer.import_sessions(conn, variable).touched == ()
+
+
+# ---------------------------------------------------------------- the zones of a session and what was gathered there (schema 6)
+ZONES = {"m1432": {"time": 600, "afk": 30, "gather": {"herb": {"nodes": 2, "items": {2449: 3, 765: 1}}, "mine": {"nodes": 1, "items": {2770: 4}}}},
+         "taxi": {"time": 120}}
+NAMES = {"zoneNames": {"m1432": "Loch Modan", "taxi": "Travel"}, "itemNames": {2449: "Earthroot", 765: "Silverleaf", 2770: "Copper Ore"}}
+
+
+def zones(conn):
+    """Every row of the three tables of the zones, with the character; rows that hang on no session show with None."""
+    out = []
+    for table, order in (("session_zones", "zone"), ("session_gather", "zone, kind"), ("session_gather_items", "zone, kind, item_id")):
+        cursor = conn.execute(f"SELECT s.char_key, z.* FROM {table} z LEFT JOIN sessions s USING (session_id) ORDER BY s.char_key, {order}")
+        out.append([(row[0], *row[2:]) for row in cursor.fetchall()])
+    return out
+
+
+def names(conn):
+    return (conn.execute("SELECT zone, name FROM zone_defs ORDER BY zone").fetchall(),
+            conn.execute("SELECT item_id, name FROM gather_item_defs ORDER BY item_id").fetchall())
+
+
+def test_the_zones_and_what_was_gathered_are_stored_with_their_names(conn):
+    assert counted(importer.import_sessions(conn, table(rec(zones=ZONES), **NAMES))) == SessionsResult("ok", new=1)
+    times, gather, items = zones(conn)
+    assert times == [("A-B", "m1432", 600, 30), ("A-B", "taxi", 120, None)]                   # an AFK time that is not known stays unknown
+    assert gather == [("A-B", "m1432", "herb", 2), ("A-B", "m1432", "mine", 1)]
+    assert items == [("A-B", "m1432", "herb", 765, 1), ("A-B", "m1432", "herb", 2449, 3), ("A-B", "m1432", "mine", 2770, 4)]
+    assert names(conn) == ([("m1432", "Loch Modan"), ("taxi", "Travel")], [(765, "Silverleaf"), (2449, "Earthroot"), (2770, "Copper Ore")])
+
+
+def test_the_same_zones_again_change_nothing(conn):
+    variable = table(rec(zones=ZONES), **NAMES)
+    importer.import_sessions(conn, variable)
+    before = (zones(conn), ids(conn))
+    result = importer.import_sessions(conn, variable)
+    assert counted(result) == SessionsResult("ok", unchanged=1) and result.touched == ()
+    assert (zones(conn), ids(conn)) == before
+
+
+def test_a_session_stored_without_zones_gets_them_from_the_next_import(conn):
+    importer.import_sessions(conn, table(rec(**FULL)))
+    (first,) = ids(conn)
+    result = importer.import_sessions(conn, table(rec(zones=ZONES, **FULL), **NAMES))        # the same end: only the zones are new
+    assert counted(result) == SessionsResult("ok", updated=1) and ids(conn) == [first]
+    assert [row[1] for row in zones(conn)[0]] == ["m1432", "taxi"] and stat_rows(conn) == 2
+
+
+@pytest.mark.parametrize("change", [
+    lambda z: z["taxi"].update(time=121), lambda z: z["m1432"].update(afk=31), lambda z: z["m1432"]["gather"]["herb"].update(nodes=3),
+    lambda z: z["m1432"]["gather"]["mine"]["items"].update({2770: 5})])
+def test_a_change_in_any_of_the_three_tables_replaces_them(conn, change):
+    importer.import_sessions(conn, table(rec(zones=ZONES)))
+    other = copy.deepcopy(ZONES)
+    change(other)
+    assert importer.import_sessions(conn, table(rec(zones=other))).updated == 1
+    wanted = importer.read_session(rec(zones=other))[0]
+    assert zones(conn) == [[("A-B", *row) for row in wanted[name]] for name in ("zones", "gather", "gather_items")]
+
+
+def test_an_older_state_does_not_replace_the_zones(conn):
+    importer.import_sessions(conn, table(rec(stop=1700, zones=ZONES)))
+    before = zones(conn)
+    assert importer.import_sessions(conn, table(rec(stop=1650, zones={"m1": {"time": 1}}))).unchanged == 1
+    assert zones(conn) == before
+
+
+@pytest.mark.parametrize("bad, parts", [
+    ("x", 1), ({"m1": "x"}, 1), ({"m1": {}}, 1), ({"m1": {"time": -1}}, 1), ({"m1": {"time": "5"}}, 1), ({"": {"time": 5}}, 1), ({5: {"time": 5}}, 1)])
+def test_an_unusable_zone_is_left_out_and_counted(conn, bad, parts):
+    result = importer.import_sessions(conn, table(rec(zones=bad)))
+    assert counted(result) == SessionsResult("ok", new=1, parts=parts) and zones(conn) == [[], [], []]
+
+
+@pytest.mark.parametrize("gather, kept_gather, kept_items, parts", [
+    ("x", 0, 0, 1), ({"herb": "x"}, 0, 0, 1), ({"herb": {"items": {}}}, 0, 0, 1), ({"herb": {"nodes": 1}}, 0, 0, 1), ({5: {"nodes": 1, "items": {}}}, 0, 0, 1),
+    ({"herb": {"nodes": 1, "items": {0: 1, "a": 1, True: 1, 7: -1, 8: "2", 9: 2}}}, 1, 1, 5), ({"herb": {"nodes": 0, "items": {}}}, 1, 0, 0)])
+def test_an_unusable_part_of_the_gathering_is_left_out_and_the_time_is_kept(conn, gather, kept_gather, kept_items, parts):
+    result = importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5, "gather": gather}})))
+    assert result.status == "ok" and result.parts == parts
+    times, kinds, items = zones(conn)
+    assert times == [("A-B", "m1", 5, None)] and len(kinds) == kept_gather and len(items) == kept_items
+
+
+def test_an_unusable_afk_time_is_unknown_and_counted(conn):
+    result = importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5, "afk": -2}})))
+    assert result.parts == 1 and zones(conn)[0] == [("A-B", "m1", 5, None)]
+
+
+def test_a_new_name_replaces_the_old_one_and_unusable_names_are_counted(conn):
+    importer.import_sessions(conn, table(rec(), zoneNames={"m1": "Old"}, itemNames={5: "Thing"}))
+    result = importer.import_sessions(conn, table(rec(), zoneNames={"m1": "New", "m2": "", 3: "x"}, itemNames="x"))
+    assert result.parts == 3 and names(conn) == ([("m1", "New")], [(5, "Thing")])
+
+
+def test_the_zones_move_with_a_merged_key_and_the_later_end_wins(conn):
+    twin_scans(conn)
+    importer.import_sessions(conn, table(rec(key=OLD, stop=1700, zones=ZONES), rec(key=NEW, stop=1600, zones={"m1": {"time": 1}}),
+                                         rec(key=OLD, start=5000, stop=5100, zones={"m2": {"time": 2}})))
+    importer.fold_chars(conn, {OLD: NEW})
+    times, gather, items = zones(conn)
+    assert sorted(row[:2] for row in times) == [(NEW, "m1432"), (NEW, "m2"), (NEW, "taxi")]                # m1 went with the older state
+    assert {row[0] for row in gather + items} == {NEW} and len(gather) == 2 and len(items) == 3
+
+
+def test_the_zones_of_the_new_key_stay_when_it_is_not_older(conn):
+    twin_scans(conn)
+    importer.import_sessions(conn, table(rec(key=OLD, stop=1600, zones=ZONES), rec(key=NEW, stop=1600, zones={"m1": {"time": 1}})))
+    importer.fold_chars(conn, {OLD: NEW})
+    assert zones(conn) == [[(NEW, "m1", 1, None)], [], []]                                    # the dropped one leaves no row behind
+
+
+def test_deleting_a_character_leaves_no_row_of_its_zones(conn):
+    importer.import_sessions(conn, table(rec(key="A-A", zones=ZONES), rec(key="B-B", zones=ZONES), **NAMES))
+    importer.delete_chars(conn, ["A-A"])
+    assert {row[0] for part in zones(conn) for row in part} == {"B-B"}
+    assert len(zones(conn)[2]) == 3 and names(conn)[0]                                        # names belong to no character: they stay
+
+
+@pytest.mark.parametrize("needle", ["INSERT INTO session_gather_items", "INSERT INTO zone_defs"])
+def test_an_error_while_storing_the_zones_stores_nothing_of_the_sessions(conn, needle):
+    class Broken(Fails):
+        def executemany(self, sql, rows):
+            if self.needle in sql:
+                raise sqlite3.OperationalError("boom")
+            return self.inner.executemany(sql, rows)
+
+    result = importer.import_sessions(Broken(conn, needle), table(rec(zones=ZONES), **NAMES))
+    assert result.status == "error" and sessions(conn) == [] and zones(conn) == [[], [], []] and names(conn) == ([], [])
+
+
+# ---------------------------------------------------------------- the map data (schema 7)
+def a_map(**more):
+    return {"name": "Kalimdor", "width": 512, "height": 256, "tileWidth": 256, "tileHeight": 256, "tiles": {1: 11, 2: 12}, **more}
+
+
+def a_place(**more):
+    return {"map": 1414, "rect": {1: 0.1, 2: 0.2, 3: 0.3, 4: 0.4}, **more}
+
+
+def maps(conn):
+    return (conn.execute("SELECT * FROM map_defs ORDER BY map_id").fetchall(), conn.execute("SELECT * FROM zone_places ORDER BY zone").fetchall())
+
+
+def test_the_map_data_is_stored_once_and_the_newest_wins(conn):
+    variable = table(rec(), maps={1414: a_map()}, zonePlaces={"m1": a_place()})
+    assert counted(importer.import_sessions(conn, variable)) == SessionsResult("ok", new=1)
+    assert maps(conn) == ([(1414, "Kalimdor", 512, 256, 256, 256, "[11, 12]")], [("m1", 1414, 0.1, 0.2, 0.3, 0.4)])
+    importer.import_sessions(conn, table(rec(), maps={1414: a_map(tiles={1: 21, 2: 22})}, zonePlaces={"m1": a_place(map=5)}))
+    assert maps(conn)[0][0][6] == "[21, 22]" and maps(conn)[1][0][1] == 5
+
+
+@pytest.mark.parametrize("bad", ["x", a_map(width=0), a_map(width=9000), a_map(tileWidth=2000), a_map(height=None), a_map(tiles={1: 11}),
+                                 a_map(tiles={1: 11, 2: 0}), a_map(tiles="x"), a_map(tiles={1: 11, "a": 12})])
+def test_an_unusable_map_is_left_out_and_counted(conn, bad):
+    result = importer.import_sessions(conn, table(rec(), maps={1414: bad}))
+    assert result.status == "ok" and result.parts == 1 and maps(conn) == ([], [])
+
+
+@pytest.mark.parametrize("bad", ["x", a_place(map=0), a_place(rect="x"), a_place(rect={1: 0, 2: 1, 3: 0}), a_place(rect={1: 0.2, 2: 0.1, 3: 0, 4: 1}),
+                                 a_place(rect={1: 0, 2: 1, 3: 1, 4: 1}), a_place(rect={1: 0, 2: 9, 3: 0, 4: 1}), a_place(rect={1: "0", 2: 1, 3: 0, 4: 1})])
+def test_an_unusable_place_is_left_out_and_counted(conn, bad):
+    result = importer.import_sessions(conn, table(rec(), zonePlaces={"m1": bad}))
+    assert result.status == "ok" and result.parts == 1 and maps(conn) == ([], [])
+
+
+def test_the_totals_the_addon_keeps_of_dropped_sessions_are_not_imported(conn):
+    variable = table(rec(), totals={"A-B": {"since": 1, "zones": {"m1440": {"time": 500, "afk": 0}}}})
+    result = importer.import_sessions(conn, variable)
+    assert (result.status, result.new, result.parts) == ("ok", 1, 0)
+    assert conn.execute("SELECT COUNT(*) FROM session_zones").fetchone() == (0,)

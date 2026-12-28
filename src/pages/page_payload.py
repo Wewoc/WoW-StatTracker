@@ -3,13 +3,14 @@
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # page_payload.py
 # StatTracker - the data of the stats page: build_payload (the newest scan of every character, the statistics,
-# the rates of stat_derive, the reputation list, what was added since an older scan, the play sessions and the play time heatmaps, the texts of the page; a statistic with a coin text has "gold": true),
-# derived_payload, recent_payload (stat_derive.recent), rep_payload, sessions_payload (the figures of the play sessions, rules/session_rules.py) and heat_payload (rules/heat_rules.py).
+# the rates of stat_derive, the reputation list, what was added since an older scan, the play sessions, the zones and the play time heatmaps, the texts of the page; a statistic with a coin text has "gold": true),
+# derived_payload, recent_payload (stat_derive.recent), rep_payload, sessions_payload (the figures of the play sessions, rules/session_rules.py), zones_payload (time and gathering per zone) and heat_payload (rules/heat_rules.py).
 # Reads the statistics database through the connection it is given and writes nothing. The characters that the rules of the game version
 # (config.char_rules, see rules/char_rules.py) keep off the page are taken out first, so everything built from the characters (the statistics, the rates,
 # the reputation, and with them every block) never sees them; the database is not changed. Needs stat_values,
 # importer (the format of a scan time), stat_derive, char_rules, session_rules, heat_rules, char_names (the label a character is shown with), i18n and app_info. Moved out of stat_parser.py; the rules are unchanged.
 
+import json
 from datetime import datetime
 
 from core import app_info
@@ -131,6 +132,72 @@ def heat_payload(conn, keys):
     return heat_rules.heat((start, stop) for key, start, stop in rows if key in keys)
 
 
+def _places(conn, zones):
+    """({zone: {"map": map id as text, "x", "y": the middle of the zone as fractions of the map}}, {map id as text: {"name", "width",
+    "height"}}) for the zones of the page; both empty for a database from before schema 7."""
+    if not conn.execute("PRAGMA table_info(zone_places)").fetchone():
+        return {}, {}
+    places = {zone: {"map": str(map_id), "x": (min_x + max_x) / 2, "y": (min_y + max_y) / 2}
+              for zone, map_id, min_x, max_x, min_y, max_y in conn.execute("SELECT zone, map_id, min_x, max_x, min_y, max_y FROM zone_places")
+              if zone in zones}
+    used = {place["map"] for place in places.values()}
+    maps = {str(map_id): {"name": name, "width": width, "height": height}
+            for map_id, name, width, height in conn.execute("SELECT map_id, name, width, height FROM map_defs") if str(map_id) in used}
+    return places, maps
+
+
+def map_entries(conn, ids):
+    """The maps with these ids (text) as map_art takes them: what their pictures are put together from."""
+    entries = []
+    for map_id in sorted(ids):
+        row = conn.execute("SELECT width, height, tile_width, tile_height, tiles FROM map_defs WHERE map_id = ?", (int(map_id),)).fetchone()
+        if row:
+            entries.append({"map_id": int(map_id), "width": row[0], "height": row[1], "tile_width": row[2], "tile_height": row[3],
+                            "tiles": json.loads(row[4])})
+    return entries
+
+
+def area_entries(conn, zones):
+    """The shapes of these zones as map_art takes them, with the size of their map; empty for a database from before schema 8."""
+    if not conn.execute("PRAGMA table_info(zone_areas)").fetchone():
+        return []
+    rows = conn.execute("SELECT a.zone, a.file_id, a.tex_x, a.tex_y, a.pos_x, a.pos_y, a.width, a.height, m.width, m.height "
+                        "FROM zone_areas a JOIN zone_places p ON p.zone = a.zone JOIN map_defs m ON m.map_id = p.map_id ORDER BY a.zone")
+    fields = ("zone", "file_id", "tex_x", "tex_y", "x", "y", "width", "height", "map_width", "map_height")
+    return [dict(zip(fields, row)) for row in rows if row[0] in zones]
+
+
+def zones_payload(conn, keys):
+    """The time per zone and what was gathered there, added up per character of the page over all its sessions: {"chars": {key: {zone:
+    {"seconds", "afk", "gather": {kind: {item id as text: count}}}}}, "names": {zone: name}, "items": {item id as text: name}}. The ids are text,
+    because the page hands the data back as JSON. An AFK time that one session does not know is None for the sum. None without zones, also for a
+    database from before schema 6, which is only read."""
+    if not (set(SESSION_COLUMNS) <= {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+            and conn.execute("PRAGMA table_info(session_zones)").fetchone()):
+        return None
+    chars = {}
+    for key, zone, seconds, unknown, afk in conn.execute(
+            "SELECT s.char_key, z.zone, SUM(z.seconds), COUNT(*) - COUNT(z.afk_seconds), SUM(z.afk_seconds) "
+            "FROM session_zones z JOIN sessions s USING (session_id) GROUP BY s.char_key, z.zone ORDER BY s.char_key, z.zone"):
+        if key in keys:
+            chars.setdefault(key, {})[zone] = {"seconds": seconds, "afk": None if unknown else afk, "gather": {}}
+    if not chars:
+        return None
+    used = set()
+    for key, zone, kind, item, count in conn.execute(
+            "SELECT s.char_key, g.zone, g.kind, g.item_id, SUM(g.count) FROM session_gather_items g JOIN sessions s USING (session_id) "
+            "GROUP BY s.char_key, g.zone, g.kind, g.item_id ORDER BY s.char_key, g.zone, g.kind, g.item_id"):
+        entry = chars.get(key, {}).get(zone)
+        if entry is not None:
+            entry["gather"].setdefault(kind, {})[str(item)] = count
+            used.add(item)
+    zones = {zone for entries in chars.values() for zone in entries}
+    places, maps = _places(conn, zones)
+    return {"chars": chars, "places": places, "maps": maps,
+            "names": {zone: name for zone, name in conn.execute("SELECT zone, name FROM zone_defs") if zone in zones},
+            "items": {str(item): name for item, name in conn.execute("SELECT item_id, name FROM gather_item_defs") if item in used}}
+
+
 def _newest_scans(conn):
     """(the rows of the newest scan of every character, the characters made from them as the page has them), ordered by character key. The one
     place that reads "the newest scan of a character": the page and the rules that keep characters off it both start from it."""
@@ -146,6 +213,12 @@ def _newest_scans(conn):
     chars = [{"key": r[1], "label": char_names.display(r[1], r[9]), "surname": r[9], "scanned_at": r[2], "class": r[3], "level": r[4], "faction": r[5],
               "class_file": r[6], "race": r[7], "race_file": r[8]}
              for r in scans]
+    first = {key: (at, level) for key, at, level in conn.execute(      # the oldest scan of every character: tracked since then
+        "SELECT char_key, scanned_at, level FROM scans s WHERE scan_id = "
+        "(SELECT scan_id FROM scans WHERE char_key = s.char_key ORDER BY scanned_at, scan_id LIMIT 1)")}
+    for char in chars:
+        at, level = first[char["key"]]
+        char["since"], char["since_level"] = at[:10], level
     return scans, chars
 
 
@@ -199,6 +272,9 @@ def build_payload(conn, lang=None, history=None, top5=None, rules=None):
     sessions = sessions_payload(conn, {c["key"] for c in chars})
     if sessions:
         payload["sessions"] = sessions
+    zones = zones_payload(conn, {c["key"] for c in chars})
+    if zones:
+        payload["zones"] = zones
     heat = heat_payload(conn, {c["key"] for c in chars})
     if heat:
         payload["heat"] = heat

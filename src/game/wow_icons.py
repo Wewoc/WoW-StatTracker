@@ -59,7 +59,7 @@ class GameFilesReader:
     """The local CASC storage of a WoW installation, read with CascLib.dll. One object per run; close() or
     `with`. Raises IconError if the DLL or the storage cannot be opened."""
 
-    def __init__(self, game_dir, product, dll=None):
+    def __init__(self, game_dir, product, dll=None, locale=LOCALE_ALL):
         if sys.platform != "win32":
             raise IconError("the game files can only be read on Windows")
         dll = Path(dll) if dll else casclib_asset.path()
@@ -90,7 +90,7 @@ class GameFilesReader:
         self._lib = lib
         self._storage = ctypes.c_void_p()
         target = f"{game_dir}*{product}"          # "<WoW folder>*<product>", e.g. "...\World of Warcraft*wow"
-        if not lib.CascOpenStorage(target if casclib_asset.UNICODE else os.fsencode(target), LOCALE_ALL,
+        if not lib.CascOpenStorage(target if casclib_asset.UNICODE else os.fsencode(target), locale,
                                    ctypes.byref(self._storage)):
             raise IconError(f"the game files in {game_dir} ({product}) cannot be opened "
                             f"(CascLib error {lib.GetCascError()})")
@@ -169,7 +169,8 @@ def known_unreadable(icons_dir, build):
     return {i for i in data["ids"] if _is_id(i)}
 
 
-def _write_atomic(target, write):
+def write_atomic(target, write):
+    """write(part) into a file next to `target`, then replace it; also for the pictures of map_art."""
     part = target.with_name(target.name + ".part")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -181,13 +182,13 @@ def _write_atomic(target, write):
 
 
 def _store(icons_dir, icon_id, png):
-    _write_atomic(icon_path(icons_dir, icon_id), lambda part: part.write_bytes(png))
+    write_atomic(icon_path(icons_dir, icon_id), lambda part: part.write_bytes(png))
 
 
 def _remember(icons_dir, build, ids):
     target = Path(icons_dir) / UNREADABLE_FILE
     text = json.dumps({"build": build, "ids": sorted(ids)})
-    _write_atomic(target, lambda part: part.write_text(text, encoding="utf-8"))
+    write_atomic(target, lambda part: part.write_text(text, encoding="utf-8"))
 
 
 # ------------------------------------------------------------------ the run

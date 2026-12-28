@@ -7,7 +7,17 @@
 --
 -- StatTrackerSessions (account-wide, in the same file as StatTrackerDB):
 --   version  = 1
---   sessions = { record, ... }                  oldest first, at most MAX_SESSIONS (200): the oldest ones are dropped
+--   sessions = { record, ... }                  oldest first, at most MAX_SESSIONS (1000): the oldest ones are dropped
+--   totals = { ["Name-Realm"] = { since = epoch, zones = { [zone] = { time, afk, gather } } } }    the zones of the dropped sessions,
+--     added up per character before a record leaves the list (totals + the records = everything counted); since = start of the oldest
+--     one in the sum; afk is missing when one of the sessions did not know it. The program does not read it (it keeps the sessions itself).
+--   first = { ["Name-Realm"] = { at = epoch, level = N or nil } }    since when a character is tracked, set once and never changed; a
+--     character with older sessions gets the oldest of them and no level (the level of then is not known)
+--   zoneNames = { [zone] = name }, itemNames = { [itemID] = name }
+--   zonePlaces = { [zone] = { map = continent, rect = { minX, maxX, minY, maxY },
+--     area = { file, texX, texY, left, top, width, height } or nil (the shape of the zone, Gather.Place) } }, maps = { [continent] = { name, width, height,
+--     tileWidth, tileHeight, tiles = { fileID, ... } } }     where the zones lie on a map and the picture of it, asked from the game once
+--                                                            per login for every zone in zoneNames (Gather.Place), also for older ones
 -- record =
 --   key = "Name-Realm", start = epoch, stop = epoch,       the session of one login; wall clock, without the character selection screen
 --   afk = seconds flagged AFK (nil: the client cannot tell, never 0 then),
@@ -50,7 +60,7 @@ local Sessions = {}
 ns.Sessions = Sessions
 
 local VERSION = 1
-local MAX_SESSIONS = 200
+local MAX_SESSIONS = 1000
 local MIN_SECONDS = 60
 local SAMPLE_FIRST = 20                         -- seconds after a login or reload until the first reading (the statistics of a login arrive late)
 local SAMPLE_EVERY = 60                         -- seconds between two readings
@@ -88,6 +98,66 @@ local afkTracked = false                        -- UnitIsAFK exists and the flag
 local latest = nil                              -- the newest reading { key, start, time, money, stats, playedTotal, playedEstimate }
 local looping = false                           -- the timer for the regular readings runs
 local pendingSample = false                     -- a reading after an event is already waiting
+local placed = {}                               -- [zone] = true: its place on the map was asked in this login and answered
+
+-- ---------------------------------------------------------------------------------------------------- the totals of dropped sessions
+
+local function Sum(a, b) return (Finite(a) and a or 0) + (Finite(b) and b or 0) end
+
+local function Plain(v)                          -- a copy of a table of the totals
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for key, x in pairs(v) do out[key] = Plain(x) end
+    return out
+end
+
+local function AddGather(total, gather)          -- { [kind] = { nodes, items = { [item] = count } } }
+    if type(gather) ~= "table" then return end
+    for kind, entry in pairs(gather) do
+        if type(kind) == "string" and type(entry) == "table" and type(entry.items) == "table" then
+            total.gather = type(total.gather) == "table" and total.gather or {}
+            local into = type(total.gather[kind]) == "table" and total.gather[kind] or {}
+            total.gather[kind] = into
+            into.nodes = Sum(into.nodes, entry.nodes)
+            into.items = type(into.items) == "table" and into.items or {}
+            for item, count in pairs(entry.items) do
+                if Finite(item) and Finite(count) then into.items[item] = Sum(into.items[item], count) end
+            end
+        end
+    end
+end
+
+local function AddZones(into, zones)             -- adds { [zone] = { time, afk, gather } }; afk stays only when every part knows it
+    for zone, entry in pairs(zones) do
+        if type(zone) == "string" and type(entry) == "table" and Finite(entry.time) then
+            local total = into[zone]
+            if type(total) ~= "table" then total = { time = 0, afk = 0 } into[zone] = total end
+            total.time = Sum(total.time, entry.time)
+            total.afk = (Finite(total.afk) and Finite(entry.afk)) and total.afk + entry.afk or nil
+            AddGather(total, entry.gather)
+        end
+    end
+end
+
+-- Adds the zones of a record to the totals of its character. The new totals of the character are built aside and put in place at the
+-- end: an error leaves them as they were.
+local function Fold(record)
+    if type(record.zones) ~= "table" or not next(record.zones) then return end
+    local db = StatTrackerSessions
+    local old = type(db.totals) == "table" and db.totals[record.key] or nil
+    local char = (type(old) == "table" and type(old.zones) == "table") and Plain(old) or { zones = {} }
+    AddZones(char.zones, record.zones)
+    char.since = Finite(char.since) and math.min(char.since, record.start) or record.start
+    if type(db.totals) ~= "table" then db.totals = {} end
+    db.totals[record.key] = char
+end
+
+local function Trim(list)                        -- a record only leaves the list once its zones are in the totals
+    while #list > MAX_SESSIONS do
+        if not pcall(Fold, list[1]) then return end
+        table.remove(list, 1)
+    end
+end
 
 -- ---------------------------------------------------------------------------------------------------- saved data
 
@@ -110,7 +180,7 @@ local function InitSaved()
             if Usable(record) then clean[#clean + 1] = record end
         end
     end
-    while #clean > MAX_SESSIONS do table.remove(clean, 1) end
+    Trim(clean)
     db.sessions = clean
     ready = true
 end
@@ -211,6 +281,38 @@ local function Zones(s, was)
     return type(was.zones) == "table" and was.zones or nil
 end
 
+-- For the details window (read only): the zones of a character, of the session `start` or of everything counted (all = true: the totals
+-- of dropped sessions, the saved ones and the running one). { zones, since = start of the oldest part with zones, zoneNames, itemNames }
+-- or nil. The running session comes from the counters, not from its saved record.
+function Sessions.Overview(key, start, all)
+    if not ready or frozen or type(StatTrackerSessions) ~= "table" then return nil end
+    local db = StatTrackerSessions
+    local zones, since = {}, nil
+    local function Add(part, began)
+        if type(part) ~= "table" or not next(part) then return end
+        AddZones(zones, part)
+        if Finite(began) then since = since and math.min(since, began) or began end
+    end
+    if all then
+        local total = type(db.totals) == "table" and db.totals[key] or nil
+        if type(total) == "table" then Add(total.zones, total.since) end
+        for _, record in ipairs(db.sessions) do
+            if record.key == key and record.start ~= start then Add(record.zones, record.start) end
+        end
+    end
+    local now, known, items = Zones({ key = key, start = start }, Find(key, start) or {})
+    Add(now, start)
+    local out = { zones = zones, since = since, zoneNames = {}, itemNames = {} }
+    for _, pair in ipairs({ { out.zoneNames, db.zoneNames, known }, { out.itemNames, db.itemNames, items } }) do
+        for _, from in ipairs({ pair[2] or false, pair[3] or false }) do
+            if type(from) == "table" then
+                for id, name in pairs(from) do pair[1][id] = name end
+            end
+        end
+    end
+    return out
+end
+
 local function Pair(start, stop)                -- { start, stop } with what is known, or nil
     if not Finite(start) and not Finite(stop) then return nil end
     local pair = {}
@@ -300,9 +402,59 @@ local function Store(b, s, startStats, startMoney)
         list[index] = record
     else
         list[#list + 1] = record
-        while #list > MAX_SESSIONS do table.remove(list, 1) end
+        Trim(list)
     end
     return true
+end
+
+-- Since when the character of the session is tracked: written once.
+local function Remember()
+    local db = StatTrackerSessions
+    local _, s = Bind()
+    if not s or (type(db.first) == "table" and db.first[s.key] ~= nil) then return end
+    local older = nil
+    local total = type(db.totals) == "table" and db.totals[s.key] or nil
+    if type(total) == "table" and Finite(total.since) then older = total.since end
+    for _, record in ipairs(db.sessions) do
+        if record.key == s.key and record.start < s.start then older = older and math.min(older, record.start) or record.start end
+    end
+    local first = { at = older or s.start }
+    if not older then
+        local ok, level = pcall(UnitLevel, "player")
+        if ok and not (type(issecretvalue) == "function" and issecretvalue(level)) and Finite(level) and level > 0 then first.level = level end
+    end
+    if type(db.first) ~= "table" then db.first = {} end
+    db.first[s.key] = first
+end
+
+--- { at = epoch, level = N or nil } of a character (read only), or nil.
+function Sessions.First(key)
+    if not ready or frozen or type(StatTrackerSessions) ~= "table" then return nil end
+    local first = type(StatTrackerSessions.first) == "table" and StatTrackerSessions.first[key] or nil
+    if type(first) ~= "table" or not Finite(first.at) then return nil end
+    return { at = first.at, level = Finite(first.level) and first.level or nil }
+end
+
+-- Where the zones lie on a map: asked for every zone that has a name, once per login (a game patch may change the files of the picture).
+-- A zone the game gives no place for is asked again at the next reading. Only finite values are saved.
+local function PlaceZones()
+    local gather = ns.Gather
+    local db = StatTrackerSessions
+    if type(gather) ~= "table" or not Have(gather.Place) or type(db.zoneNames) ~= "table" then return end
+    for zone in pairs(db.zoneNames) do
+        if not placed[zone] then
+            local ok, place, art = pcall(gather.Place, zone)
+            if ok and type(place) == "table" and not NonFinite(place) then
+                placed[zone] = true
+                if type(db.zonePlaces) ~= "table" then db.zonePlaces = {} end
+                db.zonePlaces[zone] = place
+                if type(art) == "table" and not NonFinite(art) then
+                    if type(db.maps) ~= "table" then db.maps = {} end
+                    db.maps[place.map] = art
+                end
+            end
+        end
+    end
 end
 
 -- A reading of the game (never at the logout): keeps the values and puts them into the record. true when a record was written.
@@ -314,7 +466,10 @@ function Sessions.Sample()
     if not b then return false end
     local startStats, startMoney = StartValues(s)       -- before Values(): it may fill missing start values of a young session
     latest = TakeSample(s, live.Values())
-    return Store(b, s, startStats, startMoney)
+    pcall(Remember)                                     -- before the record: the session itself is not an older one
+    local written = Store(b, s, startStats, startMoney)
+    pcall(PlaceZones)                                    -- after the record: it must never cost it
+    return written
 end
 
 -- The logout (also the one of a /reload): closes the record, reads nothing from the game. true when a record was written.

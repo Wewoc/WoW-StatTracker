@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Wewoc (github.com/wewoc)
 # char_picker.py
-# StatTracker - the character selection of the stats page (place 4): one button ("Select all" while a character is unticked, "Deselect all"
+# StatTracker - the character selection of the stats page (place 4): a heading that says what the selection changes, one button ("Select all" while a character is unticked, "Deselect all"
 # when all are ticked) and one check box per character. It replaces the code of the page script that built the same elements (same ids:
 # `chars`, `toggleAll`, `chk_<key>`; same classes). The ticked characters themselves live in the page (the boxes) and in View.selected; the
 # page script tells Python when they change (STT.selection -> bridge.select) and the blocks that depend on them answer (USES_SELECTION).
@@ -28,7 +28,9 @@ def render(payload, view=None, slot=None, **_) -> str:
     boxes = "".join(
         f'<label><input type="checkbox" id="chk_{esc(key)}" data-pick data-name="{esc(key)}"{" checked" if key in ticked else ""}> {esc(shown[key])}</label>'
         for key in keys)
-    return (f'<div class="bar chars" id="chars"><button type="button" id="toggleAll" data-action="pick_all" data-then="selection">'
+    head = (f'<span class="chead"><span class="ctitle">{esc(ui(payload, "picker_title"))}</span>'
+            f'<span class="note">{esc(ui(payload, "picker_hint"))}</span></span>')          # says what the ticks below change
+    return (f'<div class="bar chars" id="chars">{head}<button type="button" id="toggleAll" data-action="pick_all" data-then="selection">'
             f'{esc(_label(payload, all(key in ticked for key in keys)))}</button>{boxes}</div>')
 
 

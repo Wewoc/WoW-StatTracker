@@ -287,13 +287,80 @@ def test_the_session_of_another_character_is_not_written_for_the_one_logged_in()
     assert count(lua) == 0
 
 
-def test_the_ring_keeps_the_last_200_sessions():
+def test_the_ring_keeps_the_last_1000_sessions():
     lua = start(before=('StatTrackerSessions = { version = 1, sessions = {} }\n'
-                        'for i = 1, 200 do StatTrackerSessions.sessions[i] = { key = "Old-Realm", start = i, stop = i + 100 } end'))
-    assert count(lua) == 200
+                        'for i = 1, 1000 do StatTrackerSessions.sessions[i] = { key = "Old-Realm", start = i, stop = i + 100 } end'))
+    assert count(lua) == 1000
     player_session(lua, 100)
-    assert count(lua) == 200
-    assert record(lua, 1).start == 2 and record(lua, 200).key == "Alice-Realm"
+    assert count(lua) == 1000
+    assert record(lua, 1).start == 2 and record(lua, 1000).key == "Alice-Realm"
+    assert lua.eval("StatTrackerSessions.totals") is None                  # a record without zones adds nothing
+
+
+# ---------------------------------------------------------------- the totals of the zones of dropped sessions
+def full_list(*first, before=""):
+    """A saved list of 1000 records; `first` are Lua records put in front of them (so that many are dropped at the load)."""
+    lua = ('StatTrackerSessions = { version = 1, sessions = {} }\n'
+           'for i = 1, 1000 do StatTrackerSessions.sessions[i] = { key = "Old-Realm", start = 5000 + i, stop = 5100 + i } end\n')
+    for index, text in enumerate(first, 1):
+        lua += f"table.insert(StatTrackerSessions.sessions, {index}, {text})\n"
+    return start(login=False, before=lua + before)
+
+
+def totals(lua, key, zone):
+    return lua.eval(f'StatTrackerSessions.totals["{key}"].zones["{zone}"]')
+
+
+def test_the_zones_of_dropped_sessions_are_added_up_per_character():
+    lua = full_list(
+        '{ key = "A-R", start = 100, stop = 200, zones = { m1 = { time = 60, afk = 5, gather = { herb = { nodes = 2, items = { [7] = 3 } } } } } }',
+        '{ key = "B-R", start = 150, stop = 250, zones = { m1 = { time = 11, afk = 0 } } }',
+        '{ key = "A-R", start = 300, stop = 400, zones = { m1 = { time = 40, afk = 1, gather = { herb = { nodes = 1, items = { [7] = 2, [8] = 4 } },'
+        ' mine = { nodes = 1, items = { [9] = 1 } } } }, taxi = { time = 9, afk = 0 } } }')
+    assert count(lua) == 1000
+    a = totals(lua, "A-R", "m1")
+    assert (a.time, a.afk, a.gather.herb.nodes, a.gather.mine.nodes) == (100, 6, 3, 1)
+    assert dict(a.gather.herb["items"].items()) == {7: 5, 8: 4} and dict(a.gather.mine["items"].items()) == {9: 1}
+    assert totals(lua, "A-R", "taxi").time == 9 and totals(lua, "A-R", "taxi").gather is None
+    assert totals(lua, "B-R", "m1").time == 11
+    assert lua.eval('StatTrackerSessions.totals["A-R"].since') == 100 and lua.eval('StatTrackerSessions.totals["Old-Realm"]') is None
+    assert lua.eval("NonFinite(StatTrackerSessions)") is False
+
+
+@pytest.mark.parametrize("pair", [("{ time = 60 }", "{ time = 40, afk = 1 }"), ("{ time = 60, afk = 5 }", "{ time = 40 }")])
+def test_the_afk_total_is_missing_when_one_session_did_not_know_it(pair):
+    lua = full_list(*[f'{{ key = "A-R", start = {n}, stop = {n + 1}, zones = {{ m1 = {zone} }} }}' for n, zone in enumerate(pair, 1)])
+    assert (totals(lua, "A-R", "m1").time, totals(lua, "A-R", "m1").afk) == (100, None)
+
+
+def test_totals_that_are_there_go_on_and_damaged_ones_are_replaced():
+    record_text = '{ key = "A-R", start = 900, stop = 950, zones = { m1 = { time = 10, afk = 0 }, bad = 5, m2 = { afk = 1 } } }'
+    lua = full_list(record_text, before='StatTrackerSessions.totals = { ["A-R"] = { since = 50, zones = { m1 = { time = 90, afk = 2 } } } }')
+    assert (totals(lua, "A-R", "m1").time, totals(lua, "A-R", "m1").afk) == (100, 2)
+    assert lua.eval('StatTrackerSessions.totals["A-R"].since') == 50
+    assert totals(lua, "A-R", "bad") is None and totals(lua, "A-R", "m2") is None
+    for damaged in ('"text"', '{ ["A-R"] = 5 }', '{ ["A-R"] = { zones = "text" } }'):
+        lua = full_list(record_text, before=f"StatTrackerSessions.totals = {damaged}")
+        assert (count(lua), totals(lua, "A-R", "m1").time) == (1000, 10)
+
+
+def test_a_record_that_cannot_be_added_stays_in_the_list():
+    lua = full_list('{ key = "A-R", start = 900, stop = 950, zones = { m1 = { time = 10, gather = { herb = { items = {} } } } } }',
+                    before='local real = math.min\n'
+                           'StatTrackerSessions.totals = { ["A-R"] = { since = 1, zones = {} } }\n'
+                           'math.min = function() error("boom") end')
+    assert count(lua) == 1001 and record(lua, 1).key == "A-R"
+    assert lua.eval('next(StatTrackerSessions.totals["A-R"].zones)') is None          # nothing half added
+
+
+def test_a_new_record_pushes_the_oldest_into_the_totals():
+    lua = start(before=('StatTrackerSessions = { version = 1, sessions = {} }\n'
+                        'for i = 1, 1000 do StatTrackerSessions.sessions[i] = { key = "Old-Realm", start = i, stop = i + 100,'
+                        ' zones = { m1 = { time = 100, afk = 0 } } } end'))
+    assert lua.eval("StatTrackerSessions.totals") is None
+    player_session(lua, 100)
+    assert count(lua) == 1000 and totals(lua, "Old-Realm", "m1").time == 100
+    assert lua.eval('StatTrackerSessions.totals["Old-Realm"].since') == 1
 
 
 def test_records_that_cannot_be_used_are_dropped_when_the_file_loads():
@@ -502,3 +569,48 @@ def test_the_list_function_gives_the_records():
     lua = start()
     player_session(lua, 100)
     assert lua.eval("#NS.Sessions.List()") == 1 and lua.eval("NS.Sessions.List()[1].key") == "Alice-Realm"
+
+
+# ---------------------------------------------------------------- since when a character is tracked
+LEVEL = "LEVEL = 32\nfunction UnitLevel() return LEVEL end\n"
+
+
+def first(lua, key="Alice-Realm"):
+    entry = lua.eval(f"StatTrackerSessions.first and StatTrackerSessions.first['{key}']")
+    return None if entry is None else (entry.at, entry.level)
+
+
+def test_a_new_character_gets_the_start_and_the_level_once():
+    lua = start(before=LEVEL)
+    wait(lua, 100)
+    at, level = first(lua)
+    assert level == 32 and at == record(lua).start
+    lua.execute("LEVEL = 40")
+    wait(lua, 600)
+    reload_ui(lua)
+    idle(lua, 100000)
+    wait(lua, 100)
+    assert first(lua) == (at, 32)
+    assert lua.eval("NS.Sessions.First('Alice-Realm').level") == 32 and lua.eval("NS.Sessions.First('Bob-Realm')") is None
+
+
+def test_a_character_with_older_sessions_gets_the_oldest_of_them_and_no_level():
+    old = ('StatTrackerSessions = { version = 1, sessions = { { key = "Alice-Realm", start = 500, stop = 600 }, '
+           '{ key = "Alice-Realm", start = 900, stop = 950 }, { key = "Bob-Realm", start = 100, stop = 200 } } }\n')
+    lua = start(before=LEVEL + old)
+    wait(lua, 100)
+    assert first(lua) == (500, None)
+
+
+def test_the_totals_of_dropped_sessions_count_as_older():
+    old = 'StatTrackerSessions = { version = 1, sessions = {}, totals = { ["Alice-Realm"] = { since = 70, zones = {} } } }\n'
+    lua = start(before=LEVEL + old)
+    wait(lua, 100)
+    assert first(lua) == (70, None)
+
+
+def test_a_client_without_a_level_keeps_the_day_only():
+    lua = start(before="function UnitLevel() return nil end\n")
+    wait(lua, 100)
+    at, level = first(lua)
+    assert level is None and at == record(lua).start

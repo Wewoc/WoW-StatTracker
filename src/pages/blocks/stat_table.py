@@ -32,10 +32,19 @@ def new_state() -> State:
     return State()
 
 
-def _small(char) -> str:
-    """Who the character is and when it was scanned: two lines under the name (a line without text is left out)."""
+def _since(payload, char) -> str:
+    """"Tracked since <day>, level N" (the oldest scan), without the level when that scan has none; nothing without a day."""
+    if not char.get("since"):
+        return ""
+    if char.get("since_level"):
+        return fmt(ui(payload, "since_level"), date=char["since"], level=char["since_level"])
+    return fmt(ui(payload, "since"), date=char["since"])
+
+
+def _small(payload, char) -> str:
+    """Who the character is, when it was scanned and since when it is tracked: lines under the name (a line without text is left out)."""
     parts = ""
-    for values in ((char.get("race"), char.get("class"), char.get("level")), (char.get("scanned_at"),)):
+    for values in ((char.get("race"), char.get("class"), char.get("level")), (char.get("scanned_at"),), (_since(payload, char),)):
         text = " · ".join(str(v) for v in values if v)
         if text:
             parts += f'<span class="small">{esc(text)}</span>'
@@ -44,7 +53,7 @@ def _small(char) -> str:
 
 def _head(payload, chars) -> str:
     cells = [f'<th data-action="sort" data-key="">{esc(ui(payload, "col_cat"))}</th>', f'<th data-action="sort" data-key="">{esc(ui(payload, "col_stat"))}</th>']
-    cells += [f'<th class="num" data-action="sort" data-key="{esc(c["key"])}">{esc(label(c))}{_small(c)}</th>' for c in chars]
+    cells += [f'<th class="num" data-action="sort" data-key="{esc(c["key"])}">{esc(label(c))}{_small(payload, c)}</th>' for c in chars]
     return "<thead><tr>" + "".join(cells) + "</tr></thead>"
 
 

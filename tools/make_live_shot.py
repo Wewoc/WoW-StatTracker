@@ -10,6 +10,10 @@ a played-time answer, 47 minutes of play with some kills and gold. The rows (tex
 `Live.WindowLines` returns for them, so the words and numbers are those the addon writes. Only the drawing is not the game's: Qt paints a dark frame,
 the rows and the corner on a plain background, with a system font. Nothing of a real character or of the game is in the picture.
 
+Two more illustrations of the addon are made the same way: details-<lang>.png (the window behind the button "Details", its rows from
+`Details.Table` of StatTrackerDetails.lua over invented zones) and, with --demo, addonmap-<lang>.png (the window behind the button "Map": the grey
+continent and the zone outlines that tools/make_demo.py --maps-from-game read into <demo folder>/<lang>/maps/, lit by the same invented zones).
+
 Usage (from the repository root):
   .venv-build/Scripts/python.exe tools/make_live_shot.py --out <folder>            # live-en.png and live-de.png
   .venv-build/Scripts/python.exe tools/make_live_shot.py --out <folder> --lang de
@@ -17,6 +21,7 @@ Then copy the pictures to docs/images/ (the captions and alt texts say "illustra
 """
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -27,10 +32,12 @@ if sys.platform == "win32" and Path(r"C:\Windows\Fonts").is_dir():
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "tools"))
 
 from PyQt6.QtCore import QPointF, QRectF, Qt  # noqa: E402
-from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPen  # noqa: E402
+from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen  # noqa: E402
 
+import make_demo  # noqa: E402  (the invented zones and continents)
 import test_live_lua as lua_env  # noqa: E402  (the faked game API; importing it needs lupa)
 from game import wow_install  # noqa: E402
 
@@ -52,6 +59,15 @@ MONEY_AT_LOGIN = 25_120_000                          # copper in the bag
 SESSION_MINUTES = 47
 LAST_SCAN_HOURS = 3
 CLOCK = "21:14:08"
+SINCE, SINCE_DE, SINCE_LEVEL = "2026-10-03", "03.10.2026", 12     # since when the demo character is tracked
+ZONE_NOW = {"en": "The Hinterlands", "de": "Hinterland"}
+# the zones of the details window and of the map: (zone id of make_demo.DEMO_ZONES, seconds, AFK seconds, {kind: pieces})
+ZONES = (("m1425", 15180, 900, {"herb": 74, "mine": 41, "skin": 58}), ("m1413", 9840, 420, {"herb": 33, "mine": 27, "skin": 36}),
+         ("m1434", 7020, 240, {"skin": 25, "fish": 19}), ("m1446", 4440, 120, {"mine": 22, "skin": 11}),
+         ("m1420", 3120, 180, {"herb": 18}), ("m1447", 1980, 0, {"herb": 7, "fish": 6}), ("m1454", 1380, 660, {}))
+KIND_NAMES = {"en": {"herb": "Herbs", "mine": "Ore", "skin": "Leather", "fish": "Fish"},
+              "de": {"herb": "Kraeuter", "mine": "Erz", "skin": "Leder", "fish": "Fisch"}}
+BUTTON_H = 24
 
 # the window of StatTrackerWindow.lua: width 340, a row 16 high, 26 above the first row and 18 below the last
 WIDTH, ROW_H, TOP, PAD = 340, 16, 26, 18
@@ -71,7 +87,7 @@ function UnitName() return "{CHAR_NAME}" end
 function GetRealmName() return "{CHAR_REALM}" end
 local names = {{ {names} }}
 function GetAchievementInfo(id) return id, names[id] end
-date = function() return "{CLOCK}" end
+date = function(format) if format == "%H:%M:%S" then return "{CLOCK}" end if format == "%d.%m.%Y" then return "{SINCE_DE}" end return "{SINCE}" end
 StatTrackerDB = {{ version = 5, chars = {{ ["{CHAR_NAME}-{CHAR_REALM}"] = {{ scannedEpoch = {LOGIN - LAST_SCAN_HOURS * 3600}, stats = {{}} }} }} }}
 '''
 
@@ -88,6 +104,10 @@ def window_content(lang):
     lua.globals().MONEY = MONEY_AT_LOGIN + (GOLD_NOW[0] - GOLD_AT_LOGIN[0]) * 10000 + (GOLD_NOW[1] - GOLD_AT_LOGIN[1]) * 100 \
         + (GOLD_NOW[2] - GOLD_AT_LOGIN[2])
     lua.execute(f"RunTimers({SESSION_MINUTES * 60 - 1500})")
+    # the zone and the gathering need a map and loot the fake game does not have: the two modules are answered with invented values
+    lua.execute(f'''NS.Gather = {{ Now = function() return {{ name = "{ZONE_NOW[lang]}", time = 1680, afk = 60,
+        here = {{ herb = 9, mine = 4 }}, total = {{ herb = 14, mine = 9 }}, items = {{}} }} end }}
+        NS.Sessions = {{ First = function() return {{ at = 0, level = {SINCE_LEVEL} }} end }}''')
     rows = lua.eval("NS.Live.WindowLines(NS.Live.Values())")
     out = []
     for i in range(1, len(rows) + 1):
@@ -101,7 +121,7 @@ def draw(title, rows, path):
     global _APP
     if QGuiApplication.instance() is None:
         _APP = QGuiApplication([])           # kept in a variable: an application that is not referenced is deleted at once and the process dies
-    height = TOP + len(rows) * ROW_H + PAD
+    height = TOP + len(rows) * ROW_H + PAD + BUTTON_H
     full_w, full_h = WIDTH + 2 * MARGIN, height + 2 * MARGIN
     image = QImage(full_w * SCALE, full_h * SCALE, QImage.Format.Format_ARGB32)
     p = QPainter(image)
@@ -127,6 +147,8 @@ def draw(title, rows, path):
         box = QRectF(MARGIN + 9, base, WIDTH - 18, ROW_H)
         p.drawText(box, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), row["label"])
         p.drawText(box, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), row["value"])
+    for n, text in enumerate(("Details", "Karte" if rows[-1]["label"].startswith("Letzter") else "Map")):
+        _button(p, QRectF(MARGIN + 8 + n * 96, MARGIN + height - 28, 90, 20), text)
     close = QRectF(MARGIN + WIDTH - 22, MARGIN + 4, 16, 16)     # the close button
     p.setBrush(QColor(150, 70, 20))
     p.setPen(QPen(QColor(230, 150, 60), 1))
@@ -145,15 +167,184 @@ def draw(title, rows, path):
     return image.width(), image.height()
 
 
+def _button(p, box, text, pressed=False):
+    """A button of the game: red with a gold word, grey when it is the choice that is shown."""
+    p.setBrush(QColor(70, 70, 70) if pressed else QColor(120, 20, 16))
+    p.setPen(QPen(QColor(120, 110, 90), 1))
+    p.drawRoundedRect(box, 3, 3)
+    p.setPen(QColor(150, 150, 150) if pressed else QColor(255, 209, 0))
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+
+
+def _window(width, height, title):
+    """(image, painter): the plain background and the dark frame of an addon window with its title and close button."""
+    global _APP
+    if QGuiApplication.instance() is None:
+        _APP = QGuiApplication([])
+    full_w, full_h = width + 2 * MARGIN, height + 2 * MARGIN
+    image = QImage(full_w * SCALE, full_h * SCALE, QImage.Format.Format_ARGB32)
+    p = QPainter(image)
+    p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+    p.scale(SCALE, SCALE)
+    back = QLinearGradient(0, 0, 0, full_h)
+    back.setColorAt(0, QColor(58, 52, 44))
+    back.setColorAt(1, QColor(30, 27, 23))
+    p.fillRect(QRectF(0, 0, full_w, full_h), QBrush(back))
+    p.setBrush(QColor(8, 8, 10, 235))
+    p.setPen(QPen(QColor(120, 120, 120), 1.2))
+    p.drawRoundedRect(QRectF(MARGIN, MARGIN, width, height), 5, 5)
+    font = QFont("Segoe UI")
+    font.setPixelSize(11)
+    p.setFont(font)
+    p.setPen(QColor(255, 209, 0))
+    p.drawText(QPointF(MARGIN + 10, MARGIN + 18), title)
+    close = QRectF(MARGIN + width - 22, MARGIN + 5, 16, 16)
+    p.setBrush(QColor(150, 70, 20))
+    p.setPen(QPen(QColor(230, 150, 60), 1))
+    p.drawRoundedRect(close, 3, 3)
+    p.setPen(QPen(QColor(255, 235, 200), 1.6))
+    p.drawLine(QPointF(close.left() + 4.5, close.top() + 4.5), QPointF(close.right() - 4.5, close.bottom() - 4.5))
+    p.drawLine(QPointF(close.left() + 4.5, close.bottom() - 4.5), QPointF(close.right() - 4.5, close.top() + 4.5))
+    return image, p
+
+
+def _save(image, p, path):
+    p.end()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not image.save(str(path), "PNG"):
+        raise OSError(f"could not write {path}")
+    return image.width(), image.height()
+
+
+def details_content(lang):
+    """(kinds, sum row, rows) as Details.Table of the addon makes them from the invented zones."""
+    lua = lua_env.start(LOCALE[lang], before=_before(lang), login=False, window=True)
+    lua_env.do_login(lua)
+    i = LANGS.index(lang)
+    entries, names = [], []
+    for zone, seconds, afk, gathered in ZONES:
+        gather = ", ".join(f"{kind} = {{ items = {{ [1] = {n} }} }}" for kind, n in gathered.items())
+        entries.append(f'["{zone}"] = {{ time = {seconds}, afk = {afk}, gather = {{ {gather} }} }}')
+        names.append(f'["{zone}"] = "{make_demo.DEMO_ZONES[zone][i]}"')
+    lua.execute(f'''NS.Sessions = {{ Current = function() return {{ key = "k", start = 0 }} end,
+        Overview = function() return {{ since = 0, itemNames = {{}}, zoneNames = {{ {", ".join(names)} }},
+                                       zones = {{ {", ".join(entries)} }} }} end }}''')
+    lua_env.load(lua, lua_env.ADDON_DIR / "StatTrackerDetails.lua")("StatTracker", lua.globals().NS)
+    table = lua.eval("NS.Details.Table(true)")
+    kinds = [(str(k["key"]), str(k["label"])) for k in table["kinds"].values()]
+
+    def cells(row):
+        return [str(row["name"]), str(row["time"]), str(row["afk"])] + \
+               [f'{row["pieces"][key]:.0f}' if row["pieces"][key] else "-" for key, _label in kinds]
+
+    return kinds, cells(table["sum"]), [cells(row) for row in table["rows"].values()]
+
+
+def draw_details(lang, path):
+    """The details window showing everything counted: the sum and one line per zone."""
+    kinds, total, rows = details_content(lang)
+    widths = [150, 62, 62] + [70] * len(kinds)
+    width, height = 20 + sum(widths), 90 + len(rows) * ROW_H + 26
+    image, p = _window(width, height, f"StatTracker - Details: {CHAR_NAME}-{CHAR_REALM}")
+    session, total_word = ("Sitzung", "Gesamt") if lang == "de" else ("Session", "Total")
+    _button(p, QRectF(MARGIN + 10, MARGIN + 28, 90, 20), session)
+    _button(p, QRectF(MARGIN + 106, MARGIN + 28, 90, 20), total_word, pressed=True)
+
+    def line(values, top, color):
+        x = MARGIN + 10
+        p.setPen(QColor(*color))
+        for n, (text, w) in enumerate(zip(values, widths)):
+            side = Qt.AlignmentFlag.AlignLeft if n == 0 else Qt.AlignmentFlag.AlignRight
+            p.drawText(QRectF(x, top, w, ROW_H), int(side | Qt.AlignmentFlag.AlignVCenter), text)
+            x += w
+
+    line(["Zone", "Zeit" if lang == "de" else "Time", "AFK"] + [label for _key, label in kinds], MARGIN + 56, (255, 209, 0))
+    line(total, MARGIN + 72, (255, 209, 0))
+    for n, row in enumerate(rows):
+        line(row, MARGIN + 90 + n * ROW_H, (255, 255, 255))
+    p.setPen(QColor(150, 150, 150))
+    since = ("Gezaehlt seit " + SINCE_DE) if lang == "de" else ("Counted since " + SINCE)
+    p.drawText(QPointF(MARGIN + 10, MARGIN + height - 9), since)
+    return _save(image, p, path)
+
+
+def _outline(text):
+    """The path of an outline file (M, L and Z, in pixels of the continent picture)."""
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.OddEvenFill)
+    for command, x, y in re.findall(r"([MLZ])\s*(-?[\d.]+)?\s*(-?[\d.]+)?", text):
+        if command == "Z":
+            path.closeSubpath()
+        elif command == "M":
+            path.moveTo(float(x), float(y))
+        else:
+            path.lineTo(float(x), float(y))
+    return path
+
+
+def _heat(share):
+    """Yellow over orange to red, the colours of the addon and the page."""
+    low, high, part = ((255, 236, 90), (255, 140, 20), share * 2) if share <= 0.5 else ((255, 140, 20), (200, 20, 20), share * 2 - 1)
+    return QColor(*(round(a + (b - a) * part) for a, b in zip(low, high)))
+
+
+def draw_map(lang, demo, path, continent=1415):
+    """The map window in its dark look: the grey continent, the zones with time lit on it."""
+    maps = Path(demo) / lang / "maps"
+    picture = next(iter(sorted(maps.glob(f"map-{continent}-*.png"))), None)
+    if picture is None:
+        raise SystemExit(f"No map picture in {maps}: run tools/make_demo.py with --maps-from-game first.")
+    art = QImage(str(picture))
+    scale = min(701.4 / art.width(), 467.6 / art.height())
+    map_w, map_h = art.width() * scale, art.height() * scale
+    width, height = round(map_w) + 20, round(map_h) + 62
+    image, p = _window(width, height, f"StatTracker - {'Karte' if lang == 'de' else 'Map'}: {CHAR_NAME}-{CHAR_REALM}")
+    words = ((make_demo.DEMO_MAPS[continent][0][LANGS.index(lang)], 150),) + tuple(
+        (w, 80) for w in (("Gesamt", "Zeit", "Dunkel") if lang == "de" else ("Total", "Time", "Dark")))
+    x = MARGIN + 10
+    for text, w in words:
+        _button(p, QRectF(x, MARGIN + 28, w, 20), text)
+        x += w + 6
+    grey = art.convertToFormat(QImage.Format.Format_Grayscale8)
+    target = QRectF(MARGIN + 10, MARGIN + 52, map_w, map_h)
+    p.drawImage(target, grey)
+    p.fillRect(target, QColor(0, 0, 0, 150))                    # the dark look of the addon
+    longest = max(seconds for _zone, seconds, _afk, _gather in ZONES)
+    p.save()
+    p.translate(target.left(), target.top())
+    p.scale(scale, scale)
+    p.setPen(Qt.PenStyle.NoPen)
+    for zone, seconds, _afk, _gather in ZONES:
+        _en, _de, map_id, rect, file_id, _kinds = make_demo.DEMO_ZONES[zone]
+        if map_id != continent:
+            continue
+        color = _heat((seconds / longest) ** 0.5)
+        color.setAlpha(190)
+        p.setBrush(color)
+        files = sorted(maps.glob(f"area-{file_id}-*.txt")) if file_id else []
+        if files:
+            p.drawPath(_outline(files[0].read_text(encoding="ascii")))
+        else:
+            p.drawEllipse(QPointF((rect[0] + rect[1]) / 2 * art.width(), (rect[2] + rect[3]) / 2 * art.height()), 9, 9)
+    p.restore()
+    return _save(image, p, path)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", required=True, type=Path, help="folder for the pictures")
     parser.add_argument("--lang", choices=LANGS, help="one language (default: both)")
+    parser.add_argument("--demo", type=Path, help="folder of tools/make_demo.py --maps-from-game: also draws the picture of the map window")
     args = parser.parse_args(argv)
     for lang in ([args.lang] if args.lang else LANGS):
         title, rows = window_content(lang)
         size = draw(title, rows, args.out / f"live-{lang}.png")
         print(f"live-{lang}.png {size[0]} x {size[1]}")
+        size = draw_details(lang, args.out / f"details-{lang}.png")
+        print(f"details-{lang}.png {size[0]} x {size[1]}")
+        if args.demo:
+            size = draw_map(lang, args.demo, args.out / f"addonmap-{lang}.png")
+            print(f"addonmap-{lang}.png {size[0]} x {size[1]}")
     return 0
 
 

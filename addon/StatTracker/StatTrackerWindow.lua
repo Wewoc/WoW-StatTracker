@@ -6,9 +6,12 @@
 --   One row per value; a row is LIVE (the game gave a value), SNAPSHOT (no live value, the value of the last scan is shown dimmed
 --   with "Scan") or UNKNOWN ("no value", never 0). The tooltip of a statistic row tells the value of the last scan and how old it is.
 --   The scan (StatTrackerDB) is only READ here, to show its value and its age; nothing in this file writes it.
+--   The button "Details" below the rows opens the window of StatTrackerDetails.lua, the button "Map" beside it that of StatTrackerMap.lua.
 --   The title "StatTracker v<version>" sits above the rows. The corner at the bottom right changes the width (the height follows the rows).
 --   The position, the width and whether it was open are kept in StatTrackerUI.settings.window = { point, rel, x, y, width, shown, locked }.
 --   "locked" (/statlive lock and unlock) only keeps the window from being dragged by mistake; the corner still changes the width.
+--   Two rows tell where the session is: the zone with the time of this session there, and what the session gathered (all zones); their
+--   tooltips tell the AFK time and what was gathered in this zone, and the items (StatTrackerGather.lua counts, Live.Values() hands it over).
 --   Which rows it shows: StatTrackerUI.settings.rows = { ["107"] = false, ... } (ROW_KEYS); only a saved false hides a row, the default is all shown.
 --   Colours (StatTrackerUI.settings.colored = true, default off): the value of a statistic row is green or red when the rate of the session (change per
 --   hour) is at least TINT_PCT percent above or below the average rate of the character (value of the last scan / played time of that scan), with a
@@ -27,6 +30,7 @@ local ROW_H = 16
 local TOP = 26                            -- space above the first row (the close button sits there)
 local RESTORE_DELAY = 2                  -- seconds after a login or /reload until a window that was open is opened again (the interface stands by then)
 local PAD = 18                            -- space below the last row (the corner to drag sits there)
+local BUTTON_H = 22                       -- more space for the button "Details" (StatTrackerDetails.lua)
 -- the anchors, and how much of a change of the width moves the left edge to the left (0 left anchor, 0.5 centre, 1 right):
 -- the corner keeps the left edge where it is, so the offset of the window is moved by that share of the change
 local ANCHORS = { TOPLEFT = 0, LEFT = 0, BOTTOMLEFT = 0, TOP = 0.5, CENTER = 0.5, BOTTOM = 0.5, TOPRIGHT = 1, RIGHT = 1, BOTTOMRIGHT = 1 }
@@ -80,6 +84,32 @@ end
 
 -- ---------------------------------------------------------------------------------------------------- the lines
 
+local KINDS = { { "herb", "Kraeuter", "Herbs" }, { "mine", "Erz", "Ore" }, { "skin", "Leder", "Leather" }, { "fish", "Fisch", "Fish" },
+    { "disenchant", "Entzaubert", "Disenchanted" } }
+local TIP_ITEMS = 10                     -- the most items the tooltip names (the ones gathered most)
+
+local function Pieces(amounts)           -- "Herbs 14, Ore 9", or nil when nothing was gathered
+    local parts = {}
+    for _, kind in ipairs(KINDS) do
+        local n = amounts and amounts[kind[1]]
+        if Finite(n) and n > 0 then parts[#parts + 1] = Tr(kind[2], kind[3]) .. string.format(" %.0f", n) end
+    end
+    if parts[1] then return table.concat(parts, ", ") end
+    return nil
+end
+
+local function ItemLines(items)          -- "Peacebloom 14", the most first
+    local list = {}
+    for id, one in pairs(items or {}) do list[#list + 1] = { id = id, name = one.name or ("#" .. id), count = one.count } end
+    table.sort(list, function(a, b) if a.count ~= b.count then return a.count > b.count end return a.id < b.id end)
+    local out = {}
+    for i = 1, math.min(#list, TIP_ITEMS) do out[i] = list[i].name .. string.format(" %.0f", list[i].count) end
+    if #list > TIP_ITEMS then out[#out + 1] = string.format(Tr("und %.0f weitere", "and %.0f more"), #list - TIP_ITEMS) end
+    return table.concat(out, "\n")
+end
+
+Live.GATHER_KINDS, Live.ItemLines = KINDS, ItemLines      -- the details window names them the same way
+
 -- The value of a statistic row against the average of the character. Returns nil (no colour, no mark) or "UP" or "DOWN" and the percent
 -- above or below the average. Rate of the session = change / session hours; average = value of the last scan / played hours of that scan.
 -- The comparison is cross-multiplied (no division), so a value exactly at the limit counts and a float does not decide.
@@ -101,6 +131,20 @@ end
 -- tone (only with the colours on) is GOOD or BAD for the colour of the value.
 -- A pure function of v, the scan, the clock and the choice of rows (Live.RowShown; the tests read the rows, the window only draws them).
 -- The head (the character) and the note of a client without statistics are always there.
+-- "since 2026-12-01, level 32" of the character (StatTrackerSessions.lua), or nothing.
+local function Since(key)
+    local sessions = ns.Sessions
+    if type(sessions) ~= "table" or not Have(sessions.First) or not Have(date) then return "" end
+    local ok, text = pcall(function()
+        local first = sessions.First(key)
+        if not first then return "" end
+        local day = date("%Y-%m-%d", first.at)
+        if first.level then return string.format(Tr("seit %s, Stufe %.0f", "since %s, level %.0f"), day, first.level) end
+        return Tr("seit ", "since ") .. day
+    end)
+    return ok and text or ""
+end
+
 function Live.WindowLines(v)
     local lines = {}
     local function add(label, value, state, tip, tone)
@@ -108,7 +152,7 @@ function Live.WindowLines(v)
     end
     local key = v.session and v.session.key or Live.CharKey()
     local rec = Scan(key)
-    add(v.session and v.session.display or Tr("Keine Session", "No session"), "", "HEAD")
+    add(v.session and v.session.display or Tr("Keine Session", "No session"), Since(key), "HEAD")
     if not v.available then
         add(Tr("Dieser Client liefert keine Statistiken.", "This client provides no statistics."), "", "UNKNOWN")
         return lines
@@ -173,6 +217,28 @@ function Live.WindowLines(v)
             end
         elseif v.session then
             add(Tr("Raten", "Rates"), string.format(Tr("ab %.0f min", "after %.0f min"), v.rates.minAge / 60), "UNKNOWN")
+        end
+    end
+    if Live.RowShown("zone") then
+        local z = v.zone
+        if z and Finite(z.time) then
+            local tip = Tr("Zeit in dieser Sitzung in dieser Zone", "Time of this session in this zone")
+            if Finite(z.afk) then tip = tip .. "\n" .. Tr("davon AFK: ", "of it AFK: ") .. Duration(z.afk) end
+            local here = Pieces(z.here)
+            if here then tip = tip .. "\n" .. Tr("Hier gesammelt: ", "Gathered here: ") .. here end
+            add(z.name or "Zone", Duration(z.time), "LIVE", tip)
+        else
+            add("Zone", none, "UNKNOWN")
+        end
+    end
+    if Live.RowShown("gather") then
+        local label = Tr("Gesammelt", "Gathered")
+        if v.zone then
+            local all = Pieces(v.zone.total)
+            if all then add(label, all, "LIVE", Tr("In dieser Sitzung, alle Zonen:", "This session, all zones:") .. "\n" .. ItemLines(v.zone.items))
+            else add(label, Tr("noch nichts", "nothing yet"), "UNKNOWN") end
+        else
+            add(label, none, "UNKNOWN")
         end
     end
     if Live.RowShown("footer") then
@@ -350,7 +416,7 @@ local function Render(v)
         r:Show()
     end
     for i = #lines + 1, #win.rows do win.rows[i]:Hide() end
-    win:SetHeight(TOP + #lines * ROW_H + PAD)
+    win:SetHeight(TOP + #lines * ROW_H + PAD + (win.details and BUTTON_H or 0))
 end
 
 -- An error while drawing must not vanish (the live part calls this inside a pcall): it is told once in the chat.
@@ -363,9 +429,9 @@ local function SafeRender(v)
     end
 end
 
--- Which rows the window shows. The keys: the five statistics by id, and gold (session gold), played, rates, footer.
+-- Which rows the window shows. The keys: the five statistics by id, and gold (session gold), played, rates, zone, gather, footer.
 -- A row is hidden only by a saved false: nothing saved, no settings (a file of a newer addon) or anything else means shown.
-local ROW_KEYS = { "107", "1487", "60", "98", "328", "gold", "played", "rates", "footer" }
+local ROW_KEYS = { "107", "1487", "60", "98", "328", "gold", "played", "rates", "zone", "gather", "footer" }
 Live.ROW_KEYS = ROW_KEYS
 
 function Live.RowShown(key)
@@ -434,6 +500,22 @@ local function Build()
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
     f.close:SetScript("OnClick", function() Live.CloseWindow() end)
     f.grip = BuildGrip(f)
+    if Have(Live.ToggleDetails) then
+        f.details = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        f.details:SetWidth(90)
+        f.details:SetHeight(20)
+        f.details:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 8)
+        f.details:SetText("Details")
+        f.details:SetScript("OnClick", function() Live.ToggleDetails() end)
+    end
+    if Have(Live.ToggleMap) then
+        f.map = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        f.map:SetWidth(90)
+        f.map:SetHeight(20)
+        f.map:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 102, 8)
+        f.map:SetText(Tr("Karte", "Map"))
+        f.map:SetScript("OnClick", function() Live.ToggleMap() end)
+    end
     Live.onUpdate = function(v) if win and win:IsShown() then SafeRender(v) end end
     Live.window = f
 end

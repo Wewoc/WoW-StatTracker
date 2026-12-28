@@ -420,10 +420,22 @@ def test_a_game_that_cannot_be_read_stops_the_demo_with_its_message(tmp_path, fa
 
 def test_the_command_line_hands_the_game_folder_on_and_needs_history_pages_for_it(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(make_demo, "make", lambda out, lang, snapshots=1, game=None: seen.append((lang, snapshots, game)) or tmp_path)
+    monkeypatch.setattr(make_demo, "make", lambda out, lang, snapshots=1, game=None, maps=None: seen.append((lang, snapshots, game)) or tmp_path)
     make_demo.main(["--out", str(tmp_path), "--lang", "en", "--snapshots", "3", "--icons-from-game", "W", "--product", "wowf"])
     make_demo.main(["--out", str(tmp_path), "--lang", "de", "--snapshots", "3"])
     assert seen == [("en", 3, ("W", "wowf")), ("de", 3, None)]
     with pytest.raises(SystemExit) as stop:
         make_demo.main(["--out", str(tmp_path), "--icons-from-game", "W"])               # one snapshot: no history pages
     assert stop.value.code == 2
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_demo_has_invented_zones_for_the_zone_pictures(tmp_path, lang):
+    folder = make_demo.make(tmp_path, lang)
+    zones = _data(folder)["zones"]
+    assert set(zones["chars"]) <= {c["key"] for c in make_demo.CHARS} and len(zones["chars"]) == 5
+    kinds = {kind for entries in zones["chars"].values() for entry in entries.values() for kind in entry["gather"]}
+    assert kinds == {"herb", "mine", "skin", "fish"}
+    assert {int(place["map"]) for place in zones["places"].values()} == set(make_demo.DEMO_MAPS)
+    assert (folder / "shot-zones.html").is_file() and (folder / "shot-map.html").is_file()
+    assert "images" not in zones                                      # without a game no file of the game is read

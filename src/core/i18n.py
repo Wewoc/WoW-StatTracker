@@ -182,12 +182,10 @@ _STRINGS = {
     # ---------------------------------------------------------------- settings
     "settings_variants": {"de": "Aktivierte Spielversionen:", "en": "Enabled game versions:"},
     "settings_variants_hint": {
-        "de": "Nur aktivierte Spielversionen erscheinen in der Auswahl. Getestet: Retail und WoW Forever "
-              "(bei Forever sind noch nicht alle Statistiken freigeschaltet, das hängt von der Charakterstufe ab). "
+        "de": "Nur aktivierte Spielversionen erscheinen in der Auswahl. Getestet: Retail und WoW Forever. "
               "Alle anderen Spielversionen sind ungetestet und lassen sich nicht aktivieren; BC Anniversary stellt keine Statistiken bereit "
               "und funktioniert nicht.",
-        "en": "Only enabled game versions appear in the selection. Tested: Retail and WoW Forever "
-              "(on Forever not all statistics are unlocked yet, that depends on the character level). "
+        "en": "Only enabled game versions appear in the selection. Tested: Retail and WoW Forever. "
               "All other game versions are untested and cannot be enabled; BC Anniversary provides no statistics "
               "and does not work.",
     },
@@ -545,8 +543,8 @@ _STRINGS = {
         "en": "WARNING: the sessions could not be stored ({error}); the scans are stored.",
     },
     "parse_note_sessions_gap": {
-        "de": "Hinweis:  Zwischen dem Ende der letzten gespeicherten Sitzung ({stop}) und dem Beginn der ältesten Sitzung in der Datei ({start}) liegen {days} Tage. Sitzungen dazwischen können fehlen: das Addon behält nur die letzten 200 Sitzungen des Accounts - am besten regelmäßig einlesen.",
-        "en": "Note:     {days} days lie between the end of the last stored session ({stop}) and the start of the oldest session in the file ({start}). Sessions in between may be missing: the addon keeps only the latest 200 sessions of the account - best import regularly.",
+        "de": "Hinweis:  Zwischen dem Ende der letzten gespeicherten Sitzung ({stop}) und dem Beginn der ältesten Sitzung in der Datei ({start}) liegen {days} Tage. Sitzungen dazwischen können fehlen: das Addon behält nur eine begrenzte Zahl der letzten Sitzungen des Accounts - am besten regelmäßig einlesen.",
+        "en": "Note:     {days} days lie between the end of the last stored session ({stop}) and the start of the oldest session in the file ({start}). Sessions in between may be missing: the addon keeps only a limited number of the latest sessions of the account - best import regularly.",
     },
     "parse_note_no_new": {
         "de": "Hinweis:  Nichts Neues - der neueste Scan in der Datei ist vom {at} ({days} Tage alt). WoW schreibt die Datei erst bei /reload oder Abmelden.",
@@ -711,10 +709,27 @@ _STRINGS = {
                       "en": "Snapshot of {when}: selection and filters as in the program, the controls are locked."},
     "html_only_diff": {"de": "nur Unterschiede", "en": "differences only"},
     "html_hide_empty": {"de": "leere ausblenden", "en": "hide empty"},
+    "html_map_title": {"de": "Karte", "en": "Map"},
+    "html_map_time": {"de": "Zeit", "en": "Time"},
+    "html_map_none": {"de": "Für die ausgewählten Charaktere liegt nichts auf der Karte.", "en": "Nothing of the ticked characters lies on the map."},
+    "html_map_off": {"de": "Ohne Kartenpunkt:", "en": "Not on the map:"},
+    "html_map_less": {"de": "weniger", "en": "less"},
+    "html_map_more": {"de": "mehr", "en": "more"},
+    "html_map_note": {"de": "Die Farbe einer Zone zeigt die Menge, den Wert zeigt der Mauszeiger. Ohne Umriss steht ein Kreis in der Mitte der Zone. Karte © Blizzard Entertainment.", "en": "The color of a zone shows how much, hover over it for the figure. Without an outline a circle stands in the middle of the zone. Map © Blizzard Entertainment."},
+    "parse_out_maps": {"de": "Karten:   {count} Kartenbilder gespeichert in {path}", "en": "Maps:     {count} map pictures saved to {path}"},
+    "parse_note_maps_missing": {"de": "HINWEIS: {count} Kartenbilder konnten nicht aus den Spieldateien gelesen werden.", "en": "NOTE: {count} map pictures could not be read from the game files."},
+    "parse_warn_maps": {"de": "WARNUNG: Kartenbilder: {error}", "en": "WARNING: map pictures: {error}"},
+    "html_picker_title": {"de": "Charaktere auswählen", "en": "Choose characters"},
+    "html_picker_hint": {"de": "Gilt für alles darunter: Karte, Zonen, Gruppen, Ruf und die Statistik-Tabelle. Die Blöcke darüber ändern sich dadurch nicht. "
+                               "Ändern lässt sich die Auswahl im Programmfenster.",
+                         "en": "Applies to everything below: map, zones, groups, reputation and the statistics table. The blocks above do not change. "
+                               "The selection can be changed in the program window."},
     "html_select_all": {"de": "Alle auswählen", "en": "Select all"},
     "html_deselect_all": {"de": "Alle abwählen", "en": "Deselect all"},
     "html_col_cat": {"de": "Kategorie", "en": "Category"},
     "html_col_stat": {"de": "Statistik", "en": "Statistic"},
+    "html_since": {"de": "Erfasst seit {date}", "en": "Tracking since {date}"},
+    "html_since_level": {"de": "Erfasst seit {date}, Stufe {level}", "en": "Tracking since {date}, level {level}"},
     "html_count": {"de": "{shown} von {total} Statistiken", "en": "{shown} of {total} statistics"},
     "html_rates_title": {"de": "Raten pro Spielstunde", "en": "Rates per hour played"},
     "html_rates_col_char": {"de": "Charakter", "en": "Character"},
@@ -735,10 +750,10 @@ _STRINGS = {
     "html_heat_months": {"de": "Jan,Feb,Mär,Apr,Mai,Jun,Jul,Aug,Sep,Okt,Nov,Dez", "en": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec"},
     "html_heat_note": {
         "de": "Spielzeit aller Charaktere vom Login bis zum Abmelden (AFK zählt mit), in der Ortszeit dieses Computers. Stärkere Farbe = mehr Zeit, "
-              "die Zahl steht beim Zeigen auf ein Feld. Der Kalender zeigt höchstens 53 Wochen. Das Addon behält nur die letzten 200 Sitzungen: "
+              "die Zahl steht beim Zeigen auf ein Feld. Der Kalender zeigt höchstens 53 Wochen. Das Addon behält nur eine begrenzte Zahl der letzten Sitzungen: "
               "was nicht rechtzeitig eingelesen wurde, fehlt.",
         "en": "Play time of all characters from login to logout (AFK counts), in the local time of this computer. Stronger colour = more time; "
-              "point at a square for the figure. The calendar shows at most 53 weeks. The addon keeps only the latest 200 sessions: what was not "
+              "point at a square for the figure. The calendar shows at most 53 weeks. The addon keeps only a limited number of the latest sessions: what was not "
               "imported in time is missing."},
     "html_recent_title": {"de": "Zuletzt dazugekommen", "en": "Added lately"},
     "html_recent_col_char": {"de": "Charakter", "en": "Character"},
@@ -751,6 +766,19 @@ _STRINGS = {
               "Ein Zähler, der dazwischen gesunken ist oder fehlt, zeigt keinen Wert.",
         "en": "Growth from the named scan to the newest one: it is the latest scan with at least {minutes} minutes less played time. "
               "A counter that went down in between or is missing shows no value."},
+    "html_zones_title": {"de": "Zonen", "en": "Zones"},
+    "html_zones_col_zone": {"de": "Zone", "en": "Zone"},
+    "html_zones_col_time": {"de": "Zeit", "en": "Time"},
+    "html_zones_col_afk": {"de": "davon AFK", "en": "of it AFK"},
+    "html_zones_kind_herb": {"de": "Kräuter", "en": "Herbs"},
+    "html_zones_kind_mine": {"de": "Bergbau", "en": "Mining"},
+    "html_zones_kind_skin": {"de": "Kürschnern", "en": "Skinning"},
+    "html_zones_kind_fish": {"de": "Angeln", "en": "Fishing"},
+    "html_zones_kind_disenchant": {"de": "Entzaubern", "en": "Disenchanting"},
+    "html_zones_gathered": {"de": "Gesammelt", "en": "Gathered"},
+    "html_zones_item": {"de": "Item {id}", "en": "Item {id}"},
+    "html_zones_none": {"de": "Für die ausgewählten Charaktere ist keine Zeit je Zone erfasst.", "en": "No time per zone is recorded for the ticked characters."},
+    "html_zones_note": {"de": "Nur Sitzungen, die das Addon ab Version 0.4.0 aufgezeichnet hat. In der Zeit steckt auch Questen und Herumstehen.", "en": "Only sessions recorded by the addon from version 0.4.0. The time includes questing and standing around."},
     "html_sessions_title": {"de": "Sitzungen", "en": "Sessions"},
     "html_sessions_col_char": {"de": "Charakter", "en": "Character"},
     "html_sessions_col_count": {"de": "Sitzungen", "en": "Sessions"},
@@ -764,10 +792,10 @@ _STRINGS = {
     "html_sessions_note": {
         "de": "Eine Sitzung läuft vom Login bis zum Abmelden; /reload setzt sie fort, kurze Pausen werden nicht zusammengelegt. "
               "Dauer = Ende minus Start (AFK zählt mit). Letzte Sitzung: Dauer und Gold-Änderung. "
-              "Aufgezeichnet ab Addon 0.3.0; die Datei entsteht erst bei /reload oder Abmelden, und das Addon behält nur die letzten 200 Sitzungen des Accounts.",
+              "Aufgezeichnet ab Addon 0.3.0; die Datei entsteht erst bei /reload oder Abmelden, und das Addon behält nur eine begrenzte Zahl der letzten Sitzungen des Accounts.",
         "en": "A session runs from login to logout; /reload continues it, short pauses are not joined. "
               "Duration = end minus start (AFK counts). Latest session: duration and change of gold. "
-              "Recorded since addon 0.3.0; the file is written at /reload or logout only, and the addon keeps just the latest 200 sessions of the account.",
+              "Recorded since addon 0.3.0; the file is written at /reload or logout only, and the addon keeps just a limited number of the latest sessions of the account.",
     },
     "html_groups_title": {"de": "Gruppen", "en": "Groups"},
     "html_groups_by": {"de": "Gruppieren nach", "en": "Group by"},

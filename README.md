@@ -14,8 +14,9 @@ StatTracker reads the **game statistics** of your World of Warcraft characters t
 - **When I play**: two heatmaps of your play time from the sessions, by weekday and time of day and as a calendar with a square per day
 - Groups your characters by class, race, faction or realm
 - **Characters** tab: leave characters out of the page, the history pages and the Excel file (by class, race, faction, realm, level or one by one) without losing anything, or delete a character from the database for good (with a copy first)
-- **Zones and gathering** (collected by the addon, 0.4.0 and later; not shown yet): per play session the time in each zone, instance and on flight paths, and what you gathered where with herbalism, mining, skinning, fishing and disenchanting
-- **Live window in game** (the addon alone, no program needed): the statistics of the character you play, with the change since login, the session gold, the played time and rates per hour; `/statlive` shows or hides it
+- **Zones and gathering** (addon 0.5.0): the time in each zone, instance and on flight paths, and what you gathered where with herbalism, mining, skinning, fishing and disenchanting - as a table and as a **map** with the visited zones colored from yellow (little) to red (much)
+- Under every character the page says since when it is tracked, with the level of then
+- **Live window in game** (the addon alone, no program needed): the statistics of the character you play, with the change since login, the session gold, the played time, rates per hour, your current zone and what you gathered; a button each for the **details** of all zones and for the **map**; `/statlive` shows or hides it
 - A history page for every character with at least two scans: pick statistics and see them as lines over your scans
 - Works per game version; by default only **Retail** is enabled
 
@@ -54,6 +55,16 @@ Two more lines are on offer there: the equipped and the overall item level of ev
 
 The slots show the item pictures of the game when StatTracker has them. While reading the data it looks up the pictures of the items your characters wore in the game files of your WoW installation (read-only, the game may be running), keeps each as a small PNG file in `data/icons` and embeds them in the history pages; where a picture is missing the page keeps the symbol of the slot. Only the pictures that are still missing are read, so the first read takes a few seconds longer and later ones hardly any; the program makes no network request for them. The option *Read item icons from the game files when importing* in the *Settings* tab is on by default; with it off, the pictures read earlier stay visible. The pictures belong to Blizzard Entertainment: they are made on your computer from your own installation, they are not part of StatTracker, the picture above shows a few of them (© Blizzard Entertainment), and a history page that you pass on contains the pictures it shows.
 
+## Zones, gathering and the map
+
+The addon records in which zone you are and what you take out of the loot window when you gather: herbs, ore, leather, fish and disenchanted materials (wood is not counted; chests and the normal loot of creatures do not count). The stats page shows it for the ticked characters in two blocks. **Zones** is a table per zone: time, the AFK time in it and the number of items per kind, with the items themselves one click further. **Map** shows the continents in grey with the visited zones colored by time or by one kind of gathering; the figure appears when the pointer rests on a zone. Cities have no outline of their own and are shown as a dot. The time includes questing and standing around, so an amount per hour is not a pure farming rate.
+
+![The Map block: two continents in grey, the visited zones colored from yellow to red by the time spent there. Invented demo data.](docs/images/map-en.png)
+
+![The Zones block: per zone the time, the AFK time and the number of herbs, ore, leather and fish. Invented demo data.](docs/images/zones-en.png)
+
+The map is drawn from your own WoW installation: while reading the data StatTracker puts the pictures of the continents and the outlines of your zones together from the game files (read-only, no network) and keeps them in `data/maps`. This goes with the option *Read item icons from the game files when importing*; with it off and nothing read before, the zones show as dots on an empty ground. The map pictures belong to Blizzard Entertainment (© Blizzard Entertainment). Time and gathering are recorded since addon 0.4.0, the places on the map since 0.5.0.
+
 ## The window
 
 The window has four tabs. **Settings** holds the game folder, game version and account, the options (game versions, update check, item pictures, the *Design*), the buttons and the log. **Page** shows the stats page inside the window; *Reload* reads the file again, and *Open in browser* opens a **snapshot** of what the window shows now - the ticked characters, filters, sorting, grouping and added statistics - as the file `stats_snapshot.html` next to the stats page (it is written again at every click). In the browser the controls of the snapshot are locked, because a page there has no connection to the program: it is a state, not a live copy. **Top 5** sets the tiles (below). **Characters** leaves characters out or deletes them (below).
@@ -82,9 +93,15 @@ The **Characters** tab has a block for every enabled game version (choose the ve
 
 The addon alone, without the program, shows a small **live window** for the character you are playing. Install the addon (step 4 of the quick start); nothing else is needed. `/statlive` shows or hides the window (it can be put in a macro on a key), `/statlive text` prints the values in the chat, `/statlive watch` follows every change, and `/statlive lock` keeps the window from being dragged by mistake (`/statlive unlock` releases it).
 
-![Illustration of the live window: five statistics with the change since login, session gold, played time, rates per hour and the age of the last scan. Invented demo values; this is drawn from the texts of the addon, not a screenshot of the game, and the look in the game differs.](docs/images/live-en.png)
+![Illustration of the live window: since when the character is tracked, five statistics with the change since login, session gold, played time, rates per hour, the current zone, what was gathered and the buttons Details and Map. Invented demo values; this is drawn from the texts of the addon, not a screenshot of the game, and the look in the game differs.](docs/images/live-en.png)
 
 It shows five statistics (creatures killed, killing blows, deaths, quests completed, gold received) with the change since you logged in, the session gold, the played time and, after two minutes of play, the rates per hour for gold and kills. A value the game gives is white; if the game gives none, the value of your last scan stands there dimmed and marked "(Scan)"; if there is none either, the row reads "no value" - never 0. The tooltip of a statistic row tells the value of the last scan and how old it is; the tooltip of the session gold row tells how much you received and spent in the session. The played time is estimated between the game's own answers and marked "(estimated)". The window can be moved, its width is changed at the bottom right corner, and it remembers position, width and whether it was open, also after `/reload` and a new login. While it is closed, only your money is noticed when it changes (to count what you received and spent); nothing else is read. A few seconds after a login the addon asks the game once for the played time; the game answers with two lines of its own in the chat, as it does for `/played`.
+
+Two rows show your **current zone** with your time there in this session and what you have **gathered** in this session; their tooltips tell the AFK time and the items. The first row says since when the character is tracked. The button **Details** opens a list of all zones with time, AFK time and what was gathered, for this session or everything counted. The button **Map** opens the continents in grey with your zones lit up from yellow (little) to red (much): choose the continent from the list (those with your time are marked with `*`), this session or everything, time or one kind of gathering, and a dark or light look. Neither needs the program. The addon keeps the last 1000 sessions and adds the zones of older ones into a lasting sum, so *Total* does not shrink.
+
+![Illustration of the details window: a sum and one line per zone with time, AFK time and the number of herbs, ore, leather and fish. Invented demo values, not a screenshot of the game.](docs/images/details-en.png)
+
+![Illustration of the map window in its dark look: a grey continent with the visited zones lit from orange to red. Invented demo values, not a screenshot of the game; the light in the game looks different. Map © Blizzard Entertainment.](docs/images/addonmap-en.png)
 
 The page *StatTracker* in the game's *Options -> Addons* explains the commands, has check boxes for the window (lock its position, colour the numbers green or red against your own average, choose which rows it shows), gives the link to the project page in a field to copy from, and says what the program is good for. The window saves its settings in a second variable of the addon, `StatTrackerUI`; the program ignores it, and the scan data (`StatTrackerDB`) are not touched. The addon also records every play session (start, end, the time you were flagged AFK, the gold at the start and at the end with how much came in and went out, and the five live statistics at the start and at the end) in a third variable, `StatTrackerSessions`, when you log out or reload; the program reads them with its next import and shows them on the stats page and the history pages.
 
@@ -95,7 +112,7 @@ Only game versions you enabled show up in the dropdown. The default is **Retail*
 | Game version | Status |
 |---|---|
 | Retail (`_retail_`) | tested, works |
-| WoW Forever (`_forever_`) | tested, works; not all statistics are unlocked yet, that depends on the character level |
+| WoW Forever (`_forever_`) | tested, works |
 | BC Anniversary (`_anniversary_`) | tested, **does not work**: this game version provides no statistics, so there is nothing to read |
 | all others | untested |
 
@@ -118,7 +135,7 @@ At start (switch off in the *Settings* tab) StatTracker asks GitHub whether a ne
 
 ## Where is my data?
 
-Next to the program, in the `data` folder: `config.json` (the settings, also the lists of the *Characters* tab), `wow_stats*.db`, `stats*.html`, the `history` folder (`history_<version>` for the other game versions; it can be made again from the database), the `icons` folder (the item pictures read from the game, `icons_<version>` for the other game versions; missing ones are read again), the `webview` folder (what the browser engine of the window keeps; nothing you need), `stattracker.xlsx` and the `backups` folder. Back that folder up if you care about the history.
+Next to the program, in the `data` folder: `config.json` (the settings, also the lists of the *Characters* tab), `wow_stats*.db`, `stats*.html`, the `history` folder (`history_<version>` for the other game versions; it can be made again from the database), the `icons` folder (the item pictures read from the game, `icons_<version>` for the other game versions; missing ones are read again), the `maps` folder (the continent pictures and zone outlines read from the game; missing ones are read again), the `webview` folder (what the browser engine of the window keeps; nothing you need), `stattracker.xlsx` and the `backups` folder. Back that folder up if you care about the history.
 
 Before an import writes to an existing database, StatTracker copies it into `data/backups/`:
 

@@ -269,7 +269,7 @@ end
 -- ---------------------------------------------------------------------------------------------------- the values
 
 -- { time, available, session = { key, display, start, age }, gold = { now, delta, gained, spent }, stats = { { id, label, text, number, coin, delta, state } },
---   played = { total, base, age, estimate }, rates = { ready, minAge, gold, kills, killsLabel } }
+--   played = { total, base, age, estimate }, rates = { ready, minAge, gold, kills, killsLabel }, zone = what ns.Gather.Now answers }
 -- state is "LIVE" (the game gave a value) or "UNKNOWN" (no value: never shown as 0); played is missing until the game has answered;
 -- the rates (per hour: copper, creatures killed) are there once the session is RATE_MIN_AGE seconds old
 function Live.Values()
@@ -309,6 +309,11 @@ function Live.Values()
                 out.rates.kills, out.rates.killsLabel = entry.delta / hours, entry.label
             end
         end
+    end
+    local gather = ns.Gather                     -- loaded after this file; the zone and what was gathered never cost the other values
+    if s and type(gather) == "table" and Have(gather.Now) then
+        local ok, zone = pcall(gather.Now, s.key, s.start)
+        if ok and type(zone) == "table" then out.zone = zone end
     end
     return out
 end

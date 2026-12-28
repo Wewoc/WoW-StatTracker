@@ -226,3 +226,14 @@ def test_a_suggestion_can_be_sent_as_json_and_without_characters_there_is_nothin
     json.dumps(suggest(payload, view, "ed"))
     payload["chars"] = []
     assert stat_table.handle(payload, view, SLOT, "suggest", {"value": "ed"}) == []
+
+
+def test_the_head_says_since_when_a_character_is_tracked_with_the_level_when_known():
+    payload = make_payload("de")
+    payload["ui"]["since"], payload["ui"]["since_level"] = "Erfasst seit {date}", "Erfasst seit {date}, Stufe {level}"
+    payload["chars"][0].update(since="2026-09-01", since_level=32)
+    payload["chars"][1].update(since="2026-09-02", since_level=None)
+    head = stat_table.render(payload, View(payload), slot=SLOT).split("<thead>")[1].split("</thead>")[0]
+    assert '<span class="small">Erfasst seit 2026-09-01, Stufe 32</span></th>' in head
+    assert '<span class="small">Erfasst seit 2026-09-02</span></th>' in head
+    assert head.count("Erfasst seit") == 2

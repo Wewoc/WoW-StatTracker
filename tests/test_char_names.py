@@ -71,3 +71,22 @@ def test_a_payload_made_by_hand_without_a_label_shows_the_key():
     char = {"key": "Alice-Realm"}
     assert label(char) == "Alice-Realm" and label({"key": "A-B", "label": ""}) == "A-B"
     assert "Alice-Realm</label>" in char_picker.render({"chars": [char], "ui": {}})
+
+
+def test_a_character_is_tracked_since_its_oldest_scan_with_the_level_of_that_scan(tmp_path):
+    from pages import page_payload
+    from store import db_schema, importer
+    conn = db_schema.init_db(tmp_path / "wow_stats.db")
+    try:
+        def scan(day, level=None):
+            entry = {"scannedAt": f"2026-12-{day} 10:00:00", "stats": {1: "5"}}
+            if level:
+                entry["level"] = level
+            return entry
+        importer.import_data(conn, {"meta": {1: {"name": "x", "cat": "y"}}, "chars": {"A-B": scan("03", 34), "C-D": scan("05", 9)},
+                                    "history": {"A-B": {1: scan("01", 32), 2: scan("02", 33)}, "C-D": {1: scan("04")}}})
+        chars = {c["key"]: (c["since"], c["since_level"], c["level"]) for c in page_payload.build_payload(conn, "en")["chars"]}
+        assert chars == {"A-B": ("2026-12-01", 32, 34), "C-D": ("2026-12-04", None, 9)}
+        assert page_payload.build_payload(conn, "de")["ui"]["since_level"] == "Erfasst seit {date}, Stufe {level}"
+    finally:
+        conn.close()

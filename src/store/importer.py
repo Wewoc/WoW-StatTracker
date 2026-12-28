@@ -7,7 +7,7 @@
 # on request (delete_chars) and says what the import found (import_notes). key_aliases, folded_keys and fold_chars
 # bring the scans of an old character key ("Name-Realm") together with the key without a realm ("Name-") that the client
 # writes since it names no realm (WoW Forever). read_session and import_sessions store the play sessions of the addon variable
-# StatTrackerSessions (schema 5): unlike a scan a session is updated in place while it grows. DATA_VERSION and check_data_version
+# StatTrackerSessions (schema 5; the zones of a session since schema 6, the map data since schema 7): unlike a scan a session is updated in place while it grows. DATA_VERSION and check_data_version
 # are the contract with the addon (SESSIONS_VERSION is the one of the sessions variable). Needs db_schema, stat_values and i18n.
 # Moved out of stat_parser.py; the rules are unchanged.
 
@@ -344,9 +344,11 @@ def _fold_sessions(conn, old, key):
         if stopped_at > target_stop:
             values = conn.execute(f"SELECT {', '.join(SESSION_COLUMNS)} FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
             conn.execute(f"UPDATE sessions SET {', '.join(f'{column} = ?' for column in SESSION_COLUMNS)} WHERE session_id = ?", (*values, target_id))
-            conn.execute("DELETE FROM session_stats WHERE session_id = ?", (target_id,))
-            conn.execute("UPDATE session_stats SET session_id = ? WHERE session_id = ?", (target_id, session_id))
-        conn.execute("DELETE FROM session_stats WHERE session_id = ?", (session_id,))
+            for table in SESSION_DETAILS:
+                conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (target_id,))
+                conn.execute(f"UPDATE {table} SET session_id = ? WHERE session_id = ?", (target_id, session_id))
+        for table in SESSION_DETAILS:
+            conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (session_id,))
         conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
 
 
@@ -384,7 +386,8 @@ def delete_chars(conn, keys):
             for table in ("stat_values", "scan_gear", "scan_reputation"):
                 conn.execute(f"DELETE FROM {table} WHERE scan_id IN (SELECT scan_id FROM scans WHERE char_key = ?)", (key,))
             deleted += conn.execute("DELETE FROM scans WHERE char_key = ?", (key,)).rowcount
-            conn.execute("DELETE FROM session_stats WHERE session_id IN (SELECT session_id FROM sessions WHERE char_key = ?)", (key,))
+            for table in SESSION_DETAILS:
+                conn.execute(f"DELETE FROM {table} WHERE session_id IN (SELECT session_id FROM sessions WHERE char_key = ?)", (key,))
             conn.execute("DELETE FROM sessions WHERE char_key = ?", (key,))
         conn.commit()
     except Exception:
@@ -401,6 +404,11 @@ SESSIONS_VERSION = 1
 INT_LIMIT = 2 ** 63 - 1                                 # what a SQLite INTEGER holds (a bigger number from a file must not stop the import)
 SESSION_COLUMNS = ("stopped_at", "sampled_at", "afk_seconds", "played_total", "played_estimate",
                    "money_start", "money_stop", "money_gained", "money_spent")
+# what hangs on a session, one row per entry: table -> its columns after session_id (the key in read_session's result is the table without "session_")
+SESSION_DETAILS = {"session_stats": ("stat_id", "start_value", "stop_value"),
+                   "session_zones": ("zone", "seconds", "afk_seconds"),
+                   "session_gather": ("zone", "kind", "nodes"),
+                   "session_gather_items": ("zone", "kind", "item_id", "count")}
 
 
 class SessionsResult(NamedTuple):
@@ -432,6 +440,49 @@ def _session_real(value):
     """A finite number of at least 0 (seconds), otherwise None."""
     number = _number_or_none(value)
     return number if number is not None and number >= 0 else None
+
+
+def _id(value):
+    """A positive whole number used as a key of a Lua table (statistic, item), otherwise None."""
+    return _session_int(value, low=1) if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _read_zones(zones):
+    """(zones, gather, items, parts) of record.zones: the rows of the three tables, sorted, and the number of unusable entries. A zone without a
+    usable time is left out with what hangs on it; a kind of gathering needs its number of nodes and a table of items; an item an id and a count."""
+    if zones is None:
+        return [], [], [], 0
+    if not isinstance(zones, dict):
+        return [], [], [], 1
+    times, gather, items, parts = [], [], [], 0
+    for zone, entry in zones.items():
+        seconds = _session_real(entry.get("time")) if isinstance(entry, dict) else None
+        if not isinstance(zone, str) or not zone or seconds is None:
+            parts += 1
+            continue
+        afk = _session_real(entry.get("afk"))
+        parts += afk is None and entry.get("afk") is not None
+        times.append((zone, seconds, afk))
+        kinds = entry.get("gather")
+        if kinds is None:
+            continue
+        if not isinstance(kinds, dict):
+            parts += 1
+            continue
+        for kind, found in kinds.items():
+            nodes = _session_int(found.get("nodes")) if isinstance(found, dict) else None
+            counts = found.get("items") if isinstance(found, dict) else None
+            if not isinstance(kind, str) or not kind or nodes is None or not isinstance(counts, dict):
+                parts += 1
+                continue
+            gather.append((zone, kind, nodes))
+            for item, count in counts.items():
+                item_id, number = _id(item), _session_int(count)
+                if item_id is None or number is None:
+                    parts += 1
+                    continue
+                items.append((zone, kind, item_id, number))
+    return sorted(times), sorted(gather), sorted(items), parts
 
 
 def read_session(record):
@@ -469,23 +520,35 @@ def read_session(record):
         parts += 1
     found = []
     for sid, entry in sorted((stats if isinstance(stats, dict) else {}).items(), key=lambda kv: str(kv[0])):
-        stat_id = _session_int(sid, low=1) if isinstance(sid, int) and not isinstance(sid, bool) else None
+        stat_id = _id(sid)
         values = (take(entry.get("start"), _session_int), take(entry.get("stop"), _session_int)) if isinstance(entry, dict) else (None, None)
         if stat_id is None or values == (None, None):
             parts += 1
             continue
         found.append((stat_id, *values))
     found.sort()
+    zones, gather, items, bad = _read_zones(record.get("zones"))
+    parts += bad
     return {"key": key, "started_at": start, "stopped_at": stop, "sampled_at": take(record.get("sampled"), _session_int),
             "afk_seconds": take(record.get("afk"), _session_real), "played_total": take(record.get("playedTotal"), _session_real),
             "played_estimate": None if not isinstance(estimate, bool) else int(estimate),
             "money_start": amounts["start"], "money_stop": amounts["stop"], "money_gained": amounts["gained"],
-            "money_spent": amounts["spent"], "stats": found}, parts
+            "money_spent": amounts["spent"], "stats": found, "zones": zones, "gather": gather, "gather_items": items}, parts
 
 
-def _put_session_stats(conn, session_id, stats):
-    conn.executemany("INSERT INTO session_stats(session_id, stat_id, start_value, stop_value) VALUES(?,?,?,?)",
-                     [(session_id, *entry) for entry in stats])
+def _put_session_details(conn, session_id, session):
+    for table, columns in SESSION_DETAILS.items():
+        conn.executemany(f"INSERT INTO {table}(session_id, {', '.join(columns)}) VALUES(?{', ?' * len(columns)})",
+                         [(session_id, *entry) for entry in session[table.removeprefix("session_")]])
+
+
+def _same_details(conn, session_id, session):
+    """True when every table that hangs on the stored session holds what `session` has."""
+    for table, columns in SESSION_DETAILS.items():
+        stored = conn.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE session_id = ? ORDER BY {', '.join(columns)}", (session_id,))
+        if [tuple(entry) for entry in stored] != session[table.removeprefix("session_")]:
+            return False
+    return True
 
 
 def _store_session(conn, key, session):
@@ -498,19 +561,110 @@ def _store_session(conn, key, session):
     if found is None:
         cur = conn.execute(f"INSERT INTO sessions(char_key, started_at, {', '.join(SESSION_COLUMNS)}) VALUES(?, ?{', ?' * len(SESSION_COLUMNS)})",
                            (key, session["started_at"], *row))
-        _put_session_stats(conn, cur.lastrowid, session["stats"])
+        _put_session_details(conn, cur.lastrowid, session)
         return "new"
     session_id, stored = found[0], tuple(found[1:])
     if session["stopped_at"] < stored[0]:
         return "unchanged"
-    stored_stats = conn.execute("SELECT stat_id, start_value, stop_value FROM session_stats WHERE session_id = ? ORDER BY stat_id",
-                                (session_id,)).fetchall()
-    if stored == row and [tuple(entry) for entry in stored_stats] == session["stats"]:
+    if stored == row and _same_details(conn, session_id, session):
         return "unchanged"
     conn.execute(f"UPDATE sessions SET {', '.join(f'{column} = ?' for column in SESSION_COLUMNS)} WHERE session_id = ?", (*row, session_id))
-    conn.execute("DELETE FROM session_stats WHERE session_id = ?", (session_id,))
-    _put_session_stats(conn, session_id, session["stats"])
+    for table in SESSION_DETAILS:
+        conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (session_id,))
+    _put_session_details(conn, session_id, session)
     return "updated"
+
+
+def _store_names(conn, variable):
+    """Keeps the names of the zones and items of the file (the newest one wins). Returns the number of unusable entries."""
+    parts = 0
+    for field, table, column, convert in (("zoneNames", "zone_defs", "zone", lambda key: key if isinstance(key, str) and key else None),
+                                          ("itemNames", "gather_item_defs", "item_id", _id)):
+        names = variable.get(field)
+        if names is None:
+            continue
+        if not isinstance(names, dict):
+            parts += 1
+            continue
+        for key, value in names.items():
+            key, name = convert(key), _name_or_none(value)
+            if key is None or name is None:
+                parts += 1
+                continue
+            conn.execute(f"INSERT INTO {table}({column}, name) VALUES(?, ?) ON CONFLICT({column}) DO UPDATE SET name = excluded.name", (key, name))
+    return parts
+
+
+MAP_SIDE = 8192                  # a continent picture is at most this wide and high
+TILE_SIDE = 1024
+
+
+def _map_row(value):
+    """The columns of map_defs after map_id for an entry of `maps`, or None when it cannot be put together: the sizes and exactly one file
+    data id per tile."""
+    if not isinstance(value, dict):
+        return None
+    sides = [_session_int(value.get(field), low=1) for field in ("width", "height", "tileWidth", "tileHeight")]
+    tiles = _sequence(value.get("tiles"))
+    if None in sides or tiles is None:
+        return None
+    width, height, tile_width, tile_height = sides
+    if width > MAP_SIDE or height > MAP_SIDE or tile_width > TILE_SIDE or tile_height > TILE_SIDE:
+        return None
+    if len(tiles) != math.ceil(width / tile_width) * math.ceil(height / tile_height) or any(_id(tile) is None for tile in tiles):
+        return None
+    return (_name_or_none(value.get("name")), width, height, tile_width, tile_height, json.dumps(tiles))
+
+
+def _place_row(value):
+    """(map id, min x, max x, min y, max y) of an entry of `zonePlaces`, or None."""
+    if not isinstance(value, dict):
+        return None
+    map_id, rect = _id(value.get("map")), _sequence(value.get("rect"))
+    if map_id is None or rect is None or len(rect) != 4 or any(_number_or_none(v) is None or not -1 <= v <= 2 for v in rect):
+        return None
+    return (map_id, *rect) if rect[1] > rect[0] and rect[3] > rect[2] else None
+
+
+def _area_row(value):
+    """(file id, tex x, tex y, x, y, width, height) of the `area` of a place, or None."""
+    if not isinstance(value, dict):
+        return None
+    file_id = _id(value.get("file"))
+    numbers = [value.get(field) for field in ("texX", "texY", "left", "top", "width", "height")]
+    if file_id is None or any(_number_or_none(v) is None or not -1 <= v <= 2 for v in numbers):
+        return None
+    tex_x, tex_y, _left, _top, width, height = numbers
+    return (file_id, *numbers) if 0 < tex_x <= 1 and 0 < tex_y <= 1 and width > 0 and height > 0 else None
+
+
+def _store_maps(conn, variable):
+    """Keeps the continent pictures and the places of the zones of the file (the newest one wins). Returns the number of unusable entries."""
+    parts = 0
+    for field, table, columns, key_of, row_of in (
+            ("maps", "map_defs", ("map_id", "name", "width", "height", "tile_width", "tile_height", "tiles"), _id, _map_row),
+            ("zonePlaces", "zone_places", ("zone", "map_id", "min_x", "max_x", "min_y", "max_y"),
+             lambda key: key if isinstance(key, str) and key else None, _place_row)):
+        entries = variable.get(field)
+        if entries is None:
+            continue
+        if not isinstance(entries, dict):
+            parts += 1
+            continue
+        for key, value in entries.items():
+            key, row = key_of(key), row_of(value)
+            if key is None or row is None:
+                parts += 1
+                continue
+            conn.execute(f"INSERT OR REPLACE INTO {table}({', '.join(columns)}) VALUES(?{', ?' * len(row)})", (key, *row))
+            if table == "zone_places" and value.get("area") is not None:
+                area = _area_row(value["area"])
+                if area is None:
+                    parts += 1
+                    continue
+                conn.execute("INSERT OR REPLACE INTO zone_areas(zone, file_id, tex_x, tex_y, pos_x, pos_y, width, height) "
+                             "VALUES(?, ?, ?, ?, ?, ?, ?, ?)", (key, *area))
+    return parts
 
 
 def import_sessions(conn, variable, skip=(), aliases=None):
@@ -554,6 +708,8 @@ def import_sessions(conn, variable, skip=(), aliases=None):
             counts[outcome] += 1
             if outcome != "unchanged":
                 touched.append(key)
+        parts += _store_names(conn, variable)
+        parts += _store_maps(conn, variable)
         conn.commit()
     except sqlite3.Error as exc:
         conn.rollback()
@@ -564,7 +720,7 @@ def import_sessions(conn, variable, skip=(), aliases=None):
 
 def session_gap(result):
     """(days, previous_stop, oldest_start) when sessions may be missing, otherwise None. The addon keeps only the latest sessions of the whole account
-    (a list of 200, the oldest dropped first), so a file whose earliest session starts after the end of the newest one the database already has no
+    (a list of limited length, the oldest dropped first), so a file whose earliest session starts after the end of the newest one the database already has no
     longer reaches back to it: what happened in between may be gone for good (or the file is a new one). A file that reaches back (its earliest
     start is not after that end) proves nothing is missing; with nothing stored yet there is nothing to compare. From GAP_NOTE_DAYS whole days."""
     if result.status != "ok" or result.previous_stop is None or result.oldest_start is None:

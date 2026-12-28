@@ -7,7 +7,7 @@
 
 import pytest
 
-from test_live_lua import LIVE
+from test_live_lua import LIVE, WINDOW, WINDOW_STUBS
 from test_sessions_lua import SESSIONS, count, logout, record, reload_ui, set_afk, start, wait
 
 pytest.importorskip("lupa")
@@ -202,7 +202,7 @@ def test_a_session_file_of_a_newer_addon_is_left_alone():
     assert count(lua) == 0 and lua.eval("StatTrackerSessions.zoneNames") is None
 
 
-def test_the_program_ignores_the_zones_until_it_reads_them(tmp_path):
+def test_the_program_stores_the_zones_of_a_record(tmp_path):
     from store import db_schema, importer
     plain = {"key": "A-B", "start": 1000, "stop": 1600}
     with_zones = dict(plain, zones={"m1440": {"time": 600, "afk": 0}})
@@ -210,7 +210,9 @@ def test_the_program_ignores_the_zones_until_it_reads_them(tmp_path):
     try:
         result = importer.import_sessions(conn, {"version": 1, "sessions": {1: with_zones}, "zoneNames": {"m1440": "Ashenvale"}})
         assert (result.status, result.new) == ("ok", 1)
-        assert importer.import_sessions(conn, {"version": 1, "sessions": {1: plain}}).new == 0
+        assert conn.execute("SELECT zone, seconds, afk_seconds FROM session_zones").fetchall() == [("m1440", 600, 0)]
+        assert conn.execute("SELECT zone, name FROM zone_defs").fetchall() == [("m1440", "Ashenvale")]
+        assert importer.import_sessions(conn, {"version": 1, "sessions": {1: with_zones}}).unchanged == 1
     finally:
         conn.close()
 
@@ -417,3 +419,233 @@ def test_a_harvest_that_is_not_the_original_counts_its_node(between, item):
     logout(lua)
     nodes = sum(e.gather.herb.nodes for _, e in record(lua).zones.items() if e.gather)
     assert nodes == 2
+
+
+# ---------------------------------------------------------------- where the zones lie on a map
+PLACES = MAPS + r'''
+C_Map.GetMapRectOnMap = function(id, on) if id == 1440 and on == 1414 then return 0.1, 0.2, 0.3, 0.4 end
+    if id == 1442 and on == 1414 then return 0.5, 0.6, 0.7, 0.8 end end
+C_Map.GetMapArtLayers = function(id) return { { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 } } end
+C_Map.GetMapArtLayerTextures = function(id, layer) return { 11, 12, 13 } end
+'''
+
+
+AREAS = PLACES + r'''
+C_Map.GetMapInfoAtPosition = function(map, x, y) if x > 0.15 then return { mapID = 1440 } end return { mapID = 1414 } end
+ASKED_AT = {}
+C_Map.GetMapHighlightInfoAtPosition = function(map, x, y) ASKED_AT[#ASKED_AT + 1] = x return 77, nil, 0.5, 0.75, 0.2, 0.25, 0.05, 0.35 end
+'''
+
+
+def area(lua):
+    entry = lua.eval("StatTrackerSessions.zonePlaces['m1440'].area")
+    return None if entry is None else (entry.file, entry.texX, entry.texY, entry.left, entry.top, entry.width, entry.height)
+
+
+def test_a_zone_gets_the_shape_the_game_lights_up_asked_at_a_point_inside_it():
+    lua = boot(before=AREAS)
+    wait(lua, 100)
+    assert area(lua) == (77, 0.5, 0.75, 0.05, 0.35, 0.2, 0.25)
+    assert all(x > 0.15 for x in lua.eval("ASKED_AT").values())          # never at a point of another map
+
+
+@pytest.mark.parametrize("broken", [
+    "C_Map.GetMapHighlightInfoAtPosition = nil", "C_Map.GetMapHighlightInfoAtPosition = function() error('x') end",
+    "C_Map.GetMapHighlightInfoAtPosition = function() end", "C_Map.GetMapInfoAtPosition = nil",
+    "C_Map.GetMapInfoAtPosition = function() return { mapID = 1 } end",
+    "C_Map.GetMapHighlightInfoAtPosition = function() return 0, 'atlas', 1, 1, 0.2, 0.2, 0, 0 end",
+    "C_Map.GetMapHighlightInfoAtPosition = function() return 7, nil, 1, 1, 0, 0.2, 0, 0 end",
+    "C_Map.GetMapHighlightInfoAtPosition = function() return 7, nil, 1, 1, 0.2, 0.2, 0 / 0, 0 end"])
+def test_without_a_usable_shape_the_place_is_saved_as_before(broken):
+    lua = boot(before=AREAS + broken)
+    wait(lua, 100)
+    assert place(lua, "m1440") == (1414, [0.1, 0.2, 0.3, 0.4]) and area(lua) is None
+
+
+def place(lua, zone):
+    entry = lua.eval(f"StatTrackerSessions.zonePlaces and StatTrackerSessions.zonePlaces['{zone}']")
+    return None if entry is None else (entry.map, list(entry.rect.values()))
+
+
+def art(lua):
+    entry = lua.eval("StatTrackerSessions.maps and StatTrackerSessions.maps[1414]")
+    return None if entry is None else (entry.name, entry.width, entry.height, entry.tileWidth, entry.tileHeight, list(entry.tiles.values()))
+
+
+def test_a_reading_saves_the_place_of_the_zone_and_the_picture_of_its_continent():
+    lua = boot(before=PLACES)
+    wait(lua, 100)
+    assert place(lua, "m1440") == (1414, [0.1, 0.2, 0.3, 0.4])
+    assert art(lua) == ("Kalimdor", 1002, 668, 256, 256, [11, 12, 13])
+
+
+def test_a_zone_saved_before_gets_its_place_without_being_visited_again():
+    old = PLACES + "StatTrackerSessions = { version = 1, sessions = {}, zoneNames = { m1442 = 'Stonetalon', i70 = 'Uldaman', taxi = 'Travel' } }"
+    lua = boot(before=old)
+    wait(lua, 100)
+    assert place(lua, "m1442") == (1414, [0.5, 0.6, 0.7, 0.8])
+    assert place(lua, "i70") is None and place(lua, "taxi") is None
+
+
+@pytest.mark.parametrize("broken", [
+    "C_Map.GetMapRectOnMap = nil", "C_Map.GetMapRectOnMap = function() error('x') end", "C_Map.GetMapRectOnMap = function() end",
+    "C_Map.GetMapRectOnMap = function() return 0 / 0, 1, 0, 1 end", "C_Map.GetMapRectOnMap = function() return 0.2, 0.1, 0, 1 end",
+    "C_Map.GetMapRectOnMap = function() return 0, math.huge, 0, 1 end", "function issecretvalue(v) return v == 0.1 end"])
+def test_without_a_usable_place_the_session_is_recorded_as_before(broken):
+    lua = boot(before=PLACES + broken)
+    wait(lua, 100)
+    logout(lua)
+    assert place(lua, "m1440") is None and count(lua) == 1 and zones(lua) == {"m1440": 100}
+
+
+@pytest.mark.parametrize("broken", [
+    "C_Map.GetMapArtLayers = nil", "C_Map.GetMapArtLayers = function() return {} end",
+    "C_Map.GetMapArtLayers = function() return { { layerWidth = 0, layerHeight = 1, tileWidth = 1, tileHeight = 1 } } end",
+    "C_Map.GetMapArtLayerTextures = function() error('x') end", "C_Map.GetMapArtLayerTextures = function() return {} end",
+    "C_Map.GetMapArtLayerTextures = function() return { 11, 0 / 0 } end"])
+def test_without_a_picture_the_place_is_saved_and_no_half_map(broken):
+    lua = boot(before=PLACES + broken)
+    wait(lua, 100)
+    assert place(lua, "m1440") == (1414, [0.1, 0.2, 0.3, 0.4]) and art(lua) is None
+
+
+def test_a_place_is_asked_once_per_login_and_an_unanswered_one_again():
+    lua = boot(before=PLACES)
+    lua.execute("""
+        ASKED = {}
+        local real = C_Map.GetMapRectOnMap
+        C_Map.GetMapRectOnMap = function(id, on) ASKED[id] = (ASKED[id] or 0) + 1; if id == 1440 then return real(id, on) end end
+    """)
+    wait(lua, 100)
+    move(lua, "MAP = 1442")
+    wait(lua, 300)
+    assert lua.eval("ASKED[1440]") == 1 and lua.eval("ASKED[1442]") > 1
+
+
+def test_nothing_about_the_map_is_asked_at_the_logout():
+    lua = boot(before=PLACES)
+    lua.execute("CALLS = 0; C_Map.GetMapRectOnMap = function() CALLS = CALLS + 1 end")
+    logout(lua)
+    assert lua.globals().CALLS == 0
+
+
+def test_the_program_reads_a_file_with_places(tmp_path):
+    from store import db_schema, importer
+    variable = {"version": 1, "sessions": {1: {"key": "A-B", "start": 1000, "stop": 1600}},
+                "zonePlaces": {"m1440": {"map": 1414, "rect": {1: 0.1, 2: 0.2, 3: 0.3, 4: 0.4}}}, "maps": {1414: {"name": "Kalimdor", "width": 256, "height": 256, "tileWidth": 256, "tileHeight": 256, "tiles": {1: 11}}}}
+    conn = db_schema.init_db(tmp_path / "wow_stats.db")
+    try:
+        result = importer.import_sessions(conn, variable)
+        assert (result.status, result.new, result.parts) == ("ok", 1, 0)
+        assert conn.execute("SELECT map_id, tiles FROM map_defs").fetchall() == [(1414, "[11]")]
+        assert conn.execute("SELECT zone, map_id FROM zone_places").fetchall() == [("m1440", 1414)]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("answer", ["error('x')", "return { map = 1414, rect = { 0 / 0, 1, 0, 1 } }", "return 5",
+                                    "return { map = 1414, rect = { 0, 1, 0, 1 } }, { tiles = { math.huge } }"])
+def test_the_session_file_takes_nothing_it_cannot_save(answer):
+    lua = boot(before=PLACES)
+    lua.execute(f"NS.Gather.Place = function() {answer} end")
+    wait(lua, 100)
+    logout(lua)
+    assert count(lua) == 1 and art(lua) is None
+    assert (place(lua, "m1440") is None) == ("tiles" not in answer)
+
+
+# ---------------------------------------------------------------- the two rows of the live window (Gather.Now, StatTrackerWindow.lua)
+
+def herb(lua, item, count, source):
+    lua.execute("Cast(2366)")
+    loot(lua, (item, count, source))
+
+
+def mine(lua, item, count, source):
+    lua.execute("Cast(2576)")
+    loot(lua, (item, count, source))
+
+
+def window_boot(**kwargs):
+    kwargs.setdefault("before", WINDOW_STUBS + MAPS + LOOT)
+    return start(files=(LIVE, WINDOW, SESSIONS, GATHER), **kwargs)
+
+
+def rows(lua):
+    lines = lua.eval("NS.Live.WindowLines(NS.Live.Values())")
+    return {str(lines[i].label): lines[i] for i in range(1, len(lines) + 1)}
+
+
+def test_the_zone_row_names_the_zone_and_the_time_of_this_session_there():
+    lua = window_boot()
+    wait(lua, 100)
+    move(lua, "MAP = 1442")
+    wait(lua, 3 * 60)
+    line = rows(lua)["Stonetalon"]
+    assert (line.value, line.state) == ("0d 0h 3m", "LIVE")
+    assert line.tip == "Time of this session in this zone\nof it AFK: 0d 0h 0m"
+    move(lua, "MAP = 1440")
+    wait(lua, 30)
+    assert rows(lua)["Ashenvale"].value == "0d 0h 2m"                 # 100 seconds before and 30 now
+    assert rows(lua)["Gathered"].value == "nothing yet" and rows(lua)["Gathered"].state == "UNKNOWN"
+
+
+def test_the_gathered_row_sums_all_zones_and_the_tooltips_tell_the_items_and_the_zone():
+    lua = window_boot()
+    wait(lua, 10)
+    herb(lua, 2447, 3, "GameObject-0-1-1")
+    move(lua, "MAP = 1442")
+    wait(lua, 10)
+    herb(lua, 765, 5, "GameObject-0-1-2")
+    mine(lua, 2770, 2, "GameObject-0-1-3")
+    lines = rows(lua)
+    gathered_row = lines["Gathered"]
+    assert (gathered_row.value, gathered_row.state) == ("Herbs 8, Ore 2", "LIVE")
+    assert gathered_row.tip == "This session, all zones:\nItem 765 5\nItem 2447 3\nItem 2770 2"
+    assert lines["Stonetalon"].tip.endswith("\nGathered here: Herbs 5, Ore 2")
+    move(lua, "MAP = 1440")
+    wait(lua, 5)
+    assert rows(lua)["Ashenvale"].tip.endswith("\nGathered here: Herbs 3")
+
+
+def test_the_rows_go_on_over_a_reload_with_the_saved_item_names():
+    lua = window_boot()
+    wait(lua, 100)
+    herb(lua, 2447, 3, "GameObject-0-1-1")
+    wait(lua, 30)
+    reload_ui(lua, (LIVE, WINDOW, SESSIONS, GATHER))
+    wait(lua, 20)
+    lines = rows(lua)
+    assert lines["Gathered"].tip == "This session, all zones:\nItem 2447 3"
+    assert lines["Ashenvale"].value == "0d 0h 2m"
+
+
+def test_an_unknown_zone_is_no_value_and_a_window_without_the_counters_still_works():
+    lua = window_boot(before=WINDOW_STUBS + MAPS + LOOT + "MAP = nil")
+    wait(lua, 100)
+    assert rows(lua)["Zone"].value == "no value" and rows(lua)["Zone"].state == "UNKNOWN"
+    lua = start(files=(LIVE, WINDOW, SESSIONS), before=WINDOW_STUBS)
+    lines = rows(lua)
+    assert (lines["Zone"].value, lines["Gathered"].value) == ("no value", "no value")
+    lua = window_boot()
+    lua.execute('NS.Gather.Now = function() error("boom") end')
+    assert rows(lua)["Zone"].value == "no value" and "Alice-Realm" in rows(lua)
+
+
+def test_more_than_ten_items_are_cut_off_in_the_tooltip():
+    lua = window_boot()
+    wait(lua, 10)
+    for n in range(12):
+        herb(lua, 1000 + n, 20 - n, f"GameObject-0-1-{n}")
+    tip = rows(lua)["Gathered"].tip.split("\n")
+    assert len(tip) == 12 and tip[1] == "Item 1000 20" and tip[10] == "Item 1009 11" and tip[11] == "and 2 more"
+
+
+def test_the_same_item_of_two_zones_is_added_up():
+    lua = window_boot()
+    wait(lua, 10)
+    herb(lua, 2447, 3, "GameObject-0-1-1")
+    move(lua, "MAP = 1442")
+    wait(lua, 10)
+    herb(lua, 2447, 4, "GameObject-0-1-2")
+    assert rows(lua)["Gathered"].tip == "This session, all zones:\nItem 2447 7"

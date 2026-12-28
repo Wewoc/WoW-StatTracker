@@ -180,11 +180,14 @@ def layout(path):
 
 NEW_TABLES = ["rep_defs", "scan_gear", "scan_reputation"]
 V5_TABLES = ["session_stats", "sessions"]
+V6_TABLES = ["gather_item_defs", "session_gather", "session_gather_items", "session_zones", "zone_defs"]
+V7_TABLES = ["map_defs", "zone_places"]
+V8_TABLES = ["zone_areas"]
 
 
-def test_a_new_database_has_the_tables_of_schema_3_and_5(tmp_path):
+def test_a_new_database_has_the_tables_of_schema_3_5_6_7_and_8(tmp_path):
     db_schema.init_db(tmp_path / "new.db").close()
-    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES])
+    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES, *V6_TABLES, *V7_TABLES, *V8_TABLES])
 
 
 def make_v4(path, monkeypatch):
@@ -214,13 +217,13 @@ def test_schema_4_gets_the_session_tables_empty_and_every_scan_stays(tmp_path, m
     conn.close()
     before = rows(db)
     db_schema.init_db(db).close()
-    assert version(db) == SCHEMA_VERSION == 5 and rows(db) == before
+    assert version(db) == SCHEMA_VERSION and rows(db) == before
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT * FROM scans").fetchall() == scans_before and scans_before        # the scan is untouched (and the fixture holds one)
     assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V5_TABLES] == [0, 0]
     conn.close()
     (copy,) = migration_copies(tmp_path)                                  # the copy holds the state before
-    assert copy.name.endswith(".pre-v5.bak") and version(copy) == 4
+    assert copy.name.endswith(f".pre-v{SCHEMA_VERSION}.bak") and version(copy) == 4
     assert not set(V5_TABLES) & set(layout(copy))
 
 
@@ -407,3 +410,94 @@ def test_import_is_unchanged_on_a_stamped_database(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0] == 2     # the old scan + the new one
     conn.close()
     assert version(db) == SCHEMA_VERSION
+
+
+def make_v5(path, monkeypatch):
+    """A database of schema 5 with one scan and one session with a statistic (the step to 6 is held back), without the copy that this makes."""
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 5)
+        make_v01(path)
+        db_schema.init_db(path).close()
+    shutil.rmtree(path.parent / "backups")
+    conn = sqlite3.connect(path)
+    for table in (*V6_TABLES, *V7_TABLES):                     # a new file would get every table: a schema 5 file has none of these
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+    conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at, money_start) VALUES ('A-B', 100, 160, 5)")
+    conn.execute("INSERT INTO session_stats(session_id, stat_id, start_value, stop_value) VALUES (1, 107, 1, 2)")
+    conn.commit()
+    conn.close()
+    assert version(path) == 5 and not set(V6_TABLES) & set(layout(path))
+    return path
+
+
+def test_schema_5_gets_the_zone_tables_empty_and_the_sessions_stay(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    db = make_v5(tmp_path / "v5.db", monkeypatch)
+    conn = sqlite3.connect(db)
+    before = [conn.execute(f"SELECT * FROM {t}").fetchall() for t in ("scans", "sessions", "session_stats")]
+    conn.close()
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db")
+    conn = sqlite3.connect(db)
+    assert [conn.execute(f"SELECT * FROM {t}").fetchall() for t in ("scans", "sessions", "session_stats")] == before and all(before)
+    assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V6_TABLES] == [0] * len(V6_TABLES)
+    conn.close()
+    (copy,) = migration_copies(tmp_path)
+    assert copy.name.endswith(f".pre-v{SCHEMA_VERSION}.bak") and version(copy) == 5
+
+
+def test_a_failing_step_to_schema_6_leaves_the_database_at_schema_5(tmp_path, monkeypatch):
+    db = make_v5(tmp_path / "v5.db", monkeypatch)
+    before = layout(db)
+    monkeypatch.setattr(db_schema, "TABLES_V6", (*db_schema.TABLES_V6[:2], "CREATE TABLE broken ("))
+    with pytest.raises(sqlite3.OperationalError):
+        db_schema.init_db(db)
+    assert version(db) == 5 and layout(db) == before
+    assert migration_copies(tmp_path)
+
+
+def test_schema_6_gets_the_map_tables_empty(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 6)
+        db = make_v01(tmp_path / "v6.db")
+        db_schema.init_db(db).close()
+    shutil.rmtree(tmp_path / "backups")
+    conn = sqlite3.connect(db)
+    for table in V7_TABLES:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+    conn.execute("INSERT INTO zone_defs VALUES ('m1', 'A')")
+    conn.commit()
+    conn.close()
+    assert version(db) == 6
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db")
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT * FROM zone_defs").fetchall() == [("m1", "A")]
+    assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V7_TABLES] == [0, 0]
+    conn.close()
+    (copy,) = migration_copies(tmp_path)
+    assert version(copy) == 6
+
+
+def test_schema_7_gets_the_table_of_the_zone_shapes_empty(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 7)
+        db = make_v01(tmp_path / "v7.db")
+        db_schema.init_db(db).close()
+    shutil.rmtree(tmp_path / "backups")
+    conn = sqlite3.connect(db)
+    conn.execute("DROP TABLE IF EXISTS zone_areas")
+    conn.execute("INSERT INTO zone_places VALUES ('m1', 5, 0, 1, 0, 1)")
+    conn.commit()
+    conn.close()
+    assert version(db) == 7
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db")
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT * FROM zone_places").fetchall() == [("m1", 5, 0, 1, 0, 1)]
+    assert conn.execute("SELECT COUNT(*) FROM zone_areas").fetchone()[0] == 0
+    conn.close()
+    (copy,) = migration_copies(tmp_path)
+    assert version(copy) == 7

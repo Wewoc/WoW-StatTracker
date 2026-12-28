@@ -76,15 +76,18 @@ Release checklist:
 
 ## Landing page (GitHub Pages)
 
-`docs/index.html` (German/English, screenshots in `docs/images/`) is a static page. After the
-repository exists: *Settings -> Pages -> Deploy from a branch -> `main` and `/docs`*. The
-screenshots show invented demo data only; `tests/test_docs_site.py` checks that every image
-exists in both languages and that nothing is loaded from a third party. If you change the
-repository owner/name, update the GitHub links in `docs/index.html` as well.
+The landing page is static: `docs/index.html` (English), `docs/de/index.html` (German), `docs/sitemap.xml` and the screenshots in
+`docs/images/`. **All three files are written by `python tools/make_site.py`** - change the texts there, never in the HTML, and run it again after
+a version change (the data for search engines names `app_info.APP_VERSION`). Every language has its own address and the pages name each other
+(`hreflang`). Setting up: after the repository exists, *Settings -> Pages -> Deploy from a branch -> `main` and `/docs`*. The screenshots show
+invented demo data only; `tests/test_docs_site.py` checks that the files are the ones the tool writes, that every image exists in both languages
+and is used, the data for search engines, and that nothing is loaded from a third party. If you change the repository owner/name, update the
+addresses in `tools/make_site.py`.
 
 To redo the screenshots after the stats page changed: `python tools/make_demo.py --out <folder outside the repository>`
 writes invented demo data per language (scans and play sessions) and variants of the page (`shot-stats.html`,
-`shot-rates.html`, `shot-compare.html`, `shot-groups.html`, `shot-sessions.html` and, with `--snapshots`, `shot-recent.html`). Take one picture of each with Edge or
+`shot-rates.html`, `shot-compare.html`, `shot-groups.html`, `shot-sessions.html`, `shot-zones.html`, `shot-map.html` and, with `--snapshots`,
+`shot-recent.html`). Take one picture of each with Edge or
 Chrome in headless mode, 1280 x 760 at scale 1.5 (= 1920 x 1140; the groups picture 1280 x 800 =
 1920 x 1200; `recent-` 1280 x 760, `sessions-` 1280 x 1140 = 1920 x 1710), for example
 `msedge --headless=new --hide-scrollbars --force-device-scale-factor=1.5 --window-size=1280,760 --screenshot=stats-en.png file:///<folder>/en/shot-stats.html`,
@@ -97,11 +100,18 @@ The pictures of the program window, `app-*.png` (Settings tab) and `top5-*.png` 
 `offscreen` platform, system fonts, 1.5 times the size) and replaces the game folder, the log and the status line by invented texts, so nothing of the machine shows.
 Copy them to `docs/images/`; `tests/test_docs_site.py` checks that the sizes written into `docs/index.html` are the real ones.
 
+The map pictures (`map-`) need the continents of the game: add `--maps-from-game <WoW folder>` (and
+`--maps-product`, default `wowf`) to the demo run. The pictures of the continents and the outlines of the zones are read from that installation
+into the output folder; the zone numbers and tile ids in the tool are only numbers. `zones-` is 1280 x 760 at scale 1.5 of `shot-zones.html`;
+`map-` is `shot-map.html` at 1280 x 1140, cut to the block (x 24, y 796, 1872 x 820 pixels). The lettering on the map is that of the language of
+the installation. Decision of the maintainer, 2026-12-28: the real map, credited to Blizzard Entertainment.
+
 The picture of the in-game live window, `live-en.png` / `live-de.png`, is an **illustration**, not a screenshot (the window lives in the game, which cannot run here):
 `.venv-build/Scripts/python.exe tools/make_live_shot.py --out <folder>` runs the real addon files (`StatTrackerLive.lua`, `StatTrackerWindow.lua`) in an embedded Lua against
 the faked game API of `tests/test_live_lua.py` with invented values of the demo character (a login, a played-time answer, 47 minutes of play), takes the rows from `Live.WindowLines`
 and paints them with Qt on a plain background (it needs `lupa` and PyQt6, so use the build venv). The words and numbers are the addon's, the look (frame, font, corner) is not the game's.
-The captions and alt texts must say "illustration". Copy the pictures to `docs/images/`.
+The same run draws `details-*.png` (the details window) and, with `--demo <demo folder>` (made with `--maps-from-game`), `addonmap-*.png` (the map
+window). The captions and alt texts must say "illustration". Copy the pictures to `docs/images/`.
 
 For the history page add `--snapshots 12`: every character then gets 12 scans three days apart (the
 last one is exactly the single scan of the default run, so the pictures above stay the same), the
@@ -125,9 +135,9 @@ page). In PowerShell, Edge returns before it has written the file unless its out
 src/            start.py (entry script), the files the program bundles (template.html, history.html, updater_helper.ps1,
                 plotly.min.js, CascLib.dll) and the application code in folders (Python packages):
   src/core/     names and version (app_info), folders (paths), settings (config), texts (i18n), colour schemes (theme), updater
-  src/game/     the WoW installation and its files: wow_install, wow_icons, blp_decode, casclib_asset
+  src/game/     the WoW installation and its files: wow_install, wow_icons, map_art, blp_decode, casclib_asset
   src/store/    the statistics database: lua_reader, stat_values, db_schema, importer, db_backup
-  src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
+  src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
   src/pages/    page_payload, outputs, stat_history, plotly_asset (what is shown and the files written);
                 blocks/ (the blocks of the stats page, one module each, and layout.py: which block fills which numbered place of the page)
   src/export/   export_xlsx
@@ -136,8 +146,8 @@ addon/          the WoW addon (copied into AddOns by the program)
 compiler/       PyInstaller build, the addon package for CurseForge (addon_package.py), the addon ZIP for the repository StatTracker-Addon (addon_zip.py)
                 addon-repo/ (its workflow and README, copied there by hand)
 tests/          pytest
-tools/          developer helpers (check_stats.py, make_demo.py, make_window_shots.py, make_live_shot.py) - not part of the release
-docs/           this file
+tools/          developer helpers (check_stats.py, make_demo.py, make_window_shots.py, make_live_shot.py, make_site.py) - not part of the release
+docs/           this file and the landing page (written by tools/make_site.py)
 ```
 
 Instance folder of a release:

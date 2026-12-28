@@ -60,6 +60,7 @@ LEAF_MODULES = {
     "rep_rules": set(),
     "session_rules": set(),
     "heat_rules": set(),
+    "zone_rules": set(),
     "markup": set(),                       # the blocks of the stats page (pages/blocks): they read the payload and use nothing else
     "view": set(),
     "history_links": {"markup"},
@@ -73,9 +74,11 @@ LEAF_MODULES = {
     "sessions": {"markup", "numfmt"},
     "heatmaps": {"markup"},
     "recent": {"markup", "numfmt"},
+    "zones": {"markup", "view", "numfmt", "zone_rules"},
+    "zone_map": {"markup", "view", "numfmt", "zone_rules"},
     "char_picker": {"markup"},
     "stat_table": {"markup", "view", "table_rules"},
-    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "recent", "view"},           # a new block module is added here and in layout.INDEX/MODULES
+    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "recent", "zones", "zone_map", "view"},           # a new block module is added here and in layout.INDEX/MODULES
 }
 
 
@@ -176,6 +179,7 @@ ALLOWED_WRITES = {
     "stat_history": {"mkdir", "os.replace", "sqlite3.connect", "unlink", "write_bytes", "write_text"},
     "updater": {"extractall", "mkdir", "open(write)", "shutil.copy2", "shutil.copyfileobj", "shutil.rmtree",
                 "subprocess.Popen", "touch", "unlink"},
+    "map_art": {"write_bytes"},                           # data/maps/, atomically through wow_icons.write_atomic
     "wow_icons": {"mkdir", "os.replace", "unlink", "write_bytes", "write_text"},      # data/icons/ and its memory file
     "wow_install": {"shutil.copytree", "shutil.rmtree", "unlink", "write_text"},
 }

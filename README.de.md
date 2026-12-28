@@ -14,8 +14,9 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 - **Wann ich spiele**: zwei Heatmaps deiner Spielzeit aus den Sitzungen, nach Wochentag und Uhrzeit und als Kalender mit einem Feld je Tag
 - Gruppiert deine Charaktere nach Klasse, Rasse, Fraktion oder Realm
 - Reiter **Charaktere**: Charaktere aus Seite, Verlaufsseiten und Excel-Datei weglassen (nach Klasse, Rasse, Fraktion, Realm, Level oder einzeln), ohne etwas zu verlieren, oder einen Charakter endgültig aus der Datenbank löschen (mit vorheriger Kopie)
-- **Zonen und Sammeln** (zeichnet das Addon ab 0.4.0 auf; wird noch nicht angezeigt): je Spielsitzung die Zeit in jeder Zone, Instanz und auf Flugrouten sowie was du wo mit Kräuterkunde, Bergbau, Kürschnerei, Angeln und Entzaubern gesammelt hast
-- **Live-Fenster im Spiel** (das Addon allein, kein Programm nötig): die Statistiken des Charakters, den du spielst, mit der Änderung seit dem Einloggen, dem Session-Gold, der Spielzeit und Raten pro Stunde; `/statlive` blendet es ein oder aus
+- **Zonen und Sammeln** (Addon 0.5.0): die Zeit in jeder Zone, Instanz und auf Flugrouten sowie was du wo mit Kräuterkunde, Bergbau, Kürschnerei, Angeln und Entzaubern gesammelt hast - als Tabelle und als **Karte**, auf der die besuchten Zonen von Gelb (wenig) bis Rot (viel) eingefärbt sind
+- Unter jedem Charakter steht auf der Seite, seit wann er erfasst wird, mit der Stufe von damals
+- **Live-Fenster im Spiel** (das Addon allein, kein Programm nötig): die Statistiken des Charakters, den du spielst, mit der Änderung seit dem Einloggen, dem Session-Gold, der Spielzeit, Raten pro Stunde, deiner aktuellen Zone und dem Gesammelten; je ein Knopf für die **Details** aller Zonen und für die **Karte**; `/statlive` blendet es ein oder aus
 - Eine Verlaufsseite für jeden Charakter mit mindestens zwei Scans: Statistiken auswählen und als Linien über deine Scans ansehen
 - Arbeitet pro Spielversion; standardmäßig ist nur **Retail** aktiviert
 
@@ -54,6 +55,16 @@ Zwei weitere Linien stehen dort zur Wahl: das ausgerüstete und das gesamte Item
 
 Die Slots zeigen die Item-Bilder des Spiels, wenn StatTracker sie hat. Beim Einlesen der Daten sucht es die Bilder der Gegenstände, die deine Charaktere getragen haben, in den Spieldateien deiner WoW-Installation (nur lesend, das Spiel darf laufen), legt jedes als kleine PNG-Datei in `data/icons` ab und bettet sie in die Verlaufsseiten ein; wo ein Bild fehlt, bleibt das Symbol des Slots. Gelesen werden nur die Bilder, die noch fehlen: Das erste Einlesen dauert einige Sekunden länger, spätere kaum; das Programm stellt dafür keine Netzwerkanfrage. Die Option *Item-Icons beim Einlesen aus den Spieldateien lesen* im Reiter *Einstellungen* ist standardmäßig an; ausgeschaltet bleiben früher gelesene Bilder sichtbar. Die Bilder gehören Blizzard Entertainment: Sie entstehen auf deinem Rechner aus deiner eigenen Installation, sind nicht Teil von StatTracker, das Bild oben zeigt einige davon (© Blizzard Entertainment), und eine Verlaufsseite, die du weitergibst, enthält die Bilder, die sie zeigt.
 
+## Zonen, Sammeln und die Karte
+
+Das Addon hält fest, in welcher Zone du bist und was du beim Sammeln aus dem Beutefenster nimmst: Kräuter, Erz, Leder, Fisch und entzauberte Materialien (Holz wird nicht gezählt; Truhen und die normale Beute von Kreaturen zählen nicht). Die Statistik-Seite zeigt das für die angehakten Charaktere in zwei Blöcken. **Zonen** ist eine Tabelle je Zone: Zeit, die AFK-Zeit darin und die Zahl der Gegenstände je Art, die Gegenstände selbst einen Klick weiter. **Karte** zeigt die Kontinente in Grau, die besuchten Zonen nach Zeit oder nach einer Sammelart eingefärbt; den Wert nennt der Mauszeiger. Hauptstädte haben keinen eigenen Umriss und erscheinen als Punkt. In der Zeit steckt auch Questen und Herumstehen, eine Menge je Stunde ist also keine reine Farmrate.
+
+![Der Block Karte: zwei Kontinente in Grau, die besuchten Zonen nach der dort verbrachten Zeit von Gelb bis Rot eingefärbt. Erfundene Demo-Daten.](docs/images/map-de.png)
+
+![Der Block Zonen: je Zone die Zeit, die AFK-Zeit und die Zahl der Kräuter, Erze, Leder und Fische. Erfundene Demo-Daten.](docs/images/zones-de.png)
+
+Die Karte entsteht aus deiner eigenen WoW-Installation: Beim Einlesen setzt StatTracker die Bilder der Kontinente und die Umrisse deiner Zonen aus den Spieldateien zusammen (nur lesend, ohne Netz) und legt sie in `data/maps` ab. Das hängt an der Option *Item-Icons beim Einlesen aus den Spieldateien lesen*; ist sie aus und wurde vorher nichts gelesen, erscheinen die Zonen als Punkte auf leerem Grund. Die Kartenbilder gehören Blizzard Entertainment (© Blizzard Entertainment). Zeit und Gesammeltes werden seit Addon 0.4.0 erfasst, die Orte auf der Karte seit 0.5.0.
+
 ## Das Fenster
 
 Das Fenster hat vier Reiter. **Einstellungen** enthält Spielordner, Spielversion und Account, die Optionen (Spielversionen, Update-Prüfung, Item-Bilder, das *Design*), die Knöpfe und das Protokoll. **Seite** zeigt die Statistik-Seite im Fenster; *Neu laden* liest die Datei erneut, und *Im Browser öffnen* öffnet eine **Momentaufnahme** dessen, was das Fenster jetzt zeigt - die angehakten Charaktere, Filter, Sortierung, Gruppierung und hinzugefügte Statistiken - als Datei `stats_snapshot.html` neben der Statistik-Seite (sie wird bei jedem Klick neu geschrieben). Im Browser sind die Bedienelemente der Momentaufnahme gesperrt, weil eine Seite dort keine Verbindung zum Programm hat: Sie ist ein Stand, keine mitlaufende Kopie. **Top 5** stellt die Kacheln ein (unten). **Charaktere** lässt Charaktere weg oder löscht sie (unten).
@@ -82,9 +93,15 @@ Der Reiter **Charaktere** hat für jede aktivierte Spielversion einen Block (die
 
 Das Addon allein, ohne das Programm, zeigt ein kleines **Live-Fenster** für den Charakter, den du gerade spielst. Das Addon installieren (Schritt 4 des Schnellstarts), mehr ist nicht nötig. `/statlive` blendet das Fenster ein oder aus (es lässt sich als Makro auf eine Taste legen), `/statlive text` schreibt die Werte in den Chat, `/statlive watch` verfolgt jede Änderung, und `/statlive lock` hält das Fenster fest, damit man es nicht aus Versehen verschiebt (`/statlive unlock` gibt es frei).
 
-![Illustration des Live-Fensters: fünf Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit, Raten pro Stunde und das Alter des letzten Scans. Erfundene Demo-Werte; die Illustration ist aus den Texten des Addons gezeichnet, kein Screenshot des Spiels, und im Spiel sieht es anders aus.](docs/images/live-de.png)
+![Illustration des Live-Fensters: seit wann der Charakter erfasst wird, fünf Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit, Raten pro Stunde, die aktuelle Zone, das Gesammelte und die Knöpfe Details und Karte. Erfundene Demo-Werte; die Illustration ist aus den Texten des Addons gezeichnet, kein Screenshot des Spiels, und im Spiel sieht es anders aus.](docs/images/live-de.png)
 
 Es zeigt fünf Statistiken (Kreaturen getötet, Todesstöße, Tode, Quests abgeschlossen, Erhaltenes Gold) mit der Änderung seit dem Einloggen, das Session-Gold, die Spielzeit und, nach zwei Minuten Spielzeit, die Raten pro Stunde für Gold und Kills. Ein Wert, den das Spiel liefert, steht weiß; liefert es keinen, steht der Wert deines letzten Scans gedimmt und mit „(Scan)“ da; gibt es auch den nicht, steht in der Zeile „kein Wert“ - nie 0. Der Tooltip einer Statistik-Zeile nennt den Wert des letzten Scans und wie alt er ist; der Tooltip der Zeile Session-Gold nennt, wie viel du in der Sitzung eingenommen und ausgegeben hast. Die Spielzeit wird zwischen den Antworten des Spiels geschätzt und mit „(geschaetzt)“ gekennzeichnet. Das Fenster lässt sich verschieben, die Breite ändert man an der Ecke unten rechts, und es merkt sich Position, Breite und ob es offen war, auch nach `/reload` und einem neuen Einloggen. Solange es geschlossen ist, wird nur dein Geld bemerkt, wenn es sich ändert (um Einnahmen und Ausgaben zu zählen); sonst wird nichts gelesen. Wenige Sekunden nach dem Einloggen fragt das Addon das Spiel einmal nach der Spielzeit; das Spiel antwortet mit zwei eigenen Zeilen im Chat, wie bei `/played`.
+
+Zwei Zeilen zeigen deine **aktuelle Zone** mit deiner Zeit dort in dieser Sitzung und das in dieser Sitzung **Gesammelte**; ihre Tooltips nennen die AFK-Zeit und die Gegenstände. In der ersten Zeile steht, seit wann der Charakter erfasst wird. Der Knopf **Details** öffnet eine Liste aller Zonen mit Zeit, AFK-Zeit und Gesammeltem, für diese Sitzung oder alles Gezählte. Der Knopf **Karte** öffnet die Kontinente in Grau, deine Zonen leuchten von Gelb (wenig) bis Rot (viel): Kontinent aus der Liste wählen (die mit deiner Zeit tragen ein `*`), diese Sitzung oder alles, Zeit oder eine Sammelart, dunkle oder helle Darstellung. Beides braucht das Programm nicht. Das Addon behält die letzten 1000 Sitzungen und zählt die Zonen älterer in eine dauerhafte Summe, *Gesamt* schrumpft also nicht.
+
+![Illustration des Detailfensters: eine Summe und je Zone eine Zeile mit Zeit, AFK-Zeit und der Zahl der Kräuter, Erze, Leder und Fische. Erfundene Demo-Werte, kein Screenshot des Spiels.](docs/images/details-de.png)
+
+![Illustration des Kartenfensters in der dunklen Darstellung: ein grauer Kontinent, die besuchten Zonen leuchten von Orange bis Rot. Erfundene Demo-Werte, kein Screenshot des Spiels; im Spiel sieht das Leuchten anders aus. Karte © Blizzard Entertainment.](docs/images/addonmap-de.png)
 
 Die Seite *StatTracker* unter *Optionen -> Addons* im Spiel erklärt die Befehle, hat Kontrollkästchen für das Fenster (die Position sperren, die Zahlen grün oder rot gegen den eigenen Durchschnitt einfärben, wählen, welche Zeilen es zeigt), gibt den Link zur Projektseite in einem Feld zum Kopieren an und sagt, wofür das Programm gut ist. Das Fenster speichert seine Einstellungen in einer zweiten Variable des Addons, `StatTrackerUI`; das Programm ignoriert sie, die Scan-Daten (`StatTrackerDB`) bleiben unangetastet. Außerdem hält das Addon jede Spielsitzung fest (Start, Ende, die Zeit mit gesetztem AFK-Flag, das Gold am Anfang und am Ende mit dem, was hereinkam und hinausging, und die fünf Live-Statistiken am Anfang und am Ende), und zwar beim Ausloggen oder Neuladen in einer dritten Variable, `StatTrackerSessions`; das Programm liest sie beim nächsten Einlesen und zeigt sie auf der Statistik-Seite und den Verlaufsseiten.
 
@@ -95,7 +112,7 @@ In den Auswahlen erscheinen nur Spielversionen, die du aktiviert hast. Standard 
 | Spielversion | Stand |
 |---|---|
 | Retail (`_retail_`) | getestet, funktioniert |
-| WoW Forever (`_forever_`) | getestet, funktioniert; noch nicht alle Statistiken sind freigeschaltet, das hängt von der Charakterstufe ab |
+| WoW Forever (`_forever_`) | getestet, funktioniert |
 | BC Anniversary (`_anniversary_`) | getestet, **funktioniert nicht**: Diese Spielversion stellt keine Statistiken bereit, es gibt also nichts auszulesen |
 | alle anderen | ungetestet |
 
@@ -118,7 +135,7 @@ Beim Start (abschaltbar im Reiter *Einstellungen*) fragt StatTracker bei GitHub,
 
 ## Wo liegen meine Daten?
 
-Neben dem Programm im Ordner `data`: `config.json` (die Einstellungen, auch die Listen des Reiters *Charaktere*), `wow_stats*.db`, `stats*.html`, der Ordner `history` (`history_<Version>` bei den anderen Spielversionen; er lässt sich aus der Datenbank neu erzeugen), der Ordner `icons` (die aus dem Spiel gelesenen Item-Bilder, `icons_<Version>` bei den anderen Spielversionen; fehlende werden neu gelesen), der Ordner `webview` (was die Browser-Engine des Fensters ablegt; nichts, was du brauchst), `stattracker.xlsx` und der Ordner `backups`. Sichere diesen Ordner, wenn dir die Historie wichtig ist.
+Neben dem Programm im Ordner `data`: `config.json` (die Einstellungen, auch die Listen des Reiters *Charaktere*), `wow_stats*.db`, `stats*.html`, der Ordner `history` (`history_<Version>` bei den anderen Spielversionen; er lässt sich aus der Datenbank neu erzeugen), der Ordner `icons` (die aus dem Spiel gelesenen Item-Bilder, `icons_<Version>` bei den anderen Spielversionen; fehlende werden neu gelesen), der Ordner `maps` (die aus dem Spiel gelesenen Kontinentbilder und Zonenumrisse; fehlende werden neu gelesen), der Ordner `webview` (was die Browser-Engine des Fensters ablegt; nichts, was du brauchst), `stattracker.xlsx` und der Ordner `backups`. Sichere diesen Ordner, wenn dir die Historie wichtig ist.
 
 Bevor ein Einlesen in eine vorhandene Datenbank schreibt, kopiert StatTracker sie nach `data/backups/`:
 

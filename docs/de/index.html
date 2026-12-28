@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<!-- Written by tools/make_site.py: change the texts there, not here. -->
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StatTracker - WoW-Addon und Programm: Charaktere vergleichen und auswerten</title>
+<meta name="description" content="World-of-Warcraft-Addon und Programm, kostenlos: Charakterstatistiken, Zeit je Zone, gesammelte Kräuter und Erze, Gold pro Stunde und Heatmap-Karte.">
+<link rel="canonical" href="https://wewoc.github.io/WoW-StatTracker/de/">
+<link rel="alternate" hreflang="en" href="https://wewoc.github.io/WoW-StatTracker/">
+<link rel="alternate" hreflang="de" href="https://wewoc.github.io/WoW-StatTracker/de/">
+<link rel="alternate" hreflang="x-default" href="https://wewoc.github.io/WoW-StatTracker/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="StatTracker">
+<meta property="og:title" content="StatTracker - WoW-Addon und Programm: Charaktere vergleichen und auswerten">
+<meta property="og:description" content="World-of-Warcraft-Addon und Programm, kostenlos: Charakterstatistiken, Zeit je Zone, gesammelte Kräuter und Erze, Gold pro Stunde und Heatmap-Karte.">
+<meta property="og:url" content="https://wewoc.github.io/WoW-StatTracker/de/">
+<meta property="og:image" content="https://wewoc.github.io/WoW-StatTracker/images/stats-de.png">
+<meta property="og:locale" content="de_DE">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23121212'/%3E%3Cpath d='M12 48V30h8v18zm16 0V16h8v32zm16 0V24h8v24z' fill='%23f4c430'/%3E%3C/svg%3E">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "StatTracker", "description": "World-of-Warcraft-Addon und Programm, kostenlos: Charakterstatistiken, Zeit je Zone, gesammelte Kräuter und Erze, Gold pro Stunde und Heatmap-Karte.", "url": "https://wewoc.github.io/WoW-StatTracker/de/", "applicationCategory": "GameApplication", "operatingSystem": "Windows 10, Windows 11", "softwareVersion": "0.4.0", "inLanguage": "de", "downloadUrl": "https://github.com/Wewoc/WoW-StatTracker/releases/latest", "image": "https://wewoc.github.io/WoW-StatTracker/images/stats-de.png", "isAccessibleForFree": true, "license": "https://github.com/Wewoc/WoW-StatTracker/blob/main/LICENSE", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": {"@type": "Person", "name": "Wewoc"}}</script>
+<style>
+  :root { --bg:#121212; --panel:#1b1b1b; --line:#2e2e2e; --fg:#e0e0e0; --dim:#9a9a9a; --gold:#f4c430; --best:#5dd16b; --link:#7ab7ff; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, "Segoe UI", Arial, sans-serif; }
+  a { color: var(--link); }
+  img { max-width: 100%; height: auto; display: block; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(18,18,18,.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  .nav { display: flex; align-items: center; gap: 18px; min-height: 56px; flex-wrap: wrap; }
+  .brand { color: var(--gold); font-weight: 700; font-size: 1.15rem; text-decoration: none; margin-right: auto; }
+  .nav a.link { color: var(--fg); text-decoration: none; font-size: .92rem; }
+  .nav a.link:hover { color: var(--gold); }
+  .nav a.lang { border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; font-size: .85rem; text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .hero { padding: 56px 0 32px; text-align: center; }
+  .hero h1 { margin: 0 0 12px; font-size: clamp(1.8rem, 4.6vw, 2.8rem); line-height: 1.15; color: var(--gold); }
+  .hero p.lead { max-width: 720px; margin: 0 auto 24px; font-size: 1.1rem; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 36px; }
+  .btn { display: inline-block; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--gold); }
+  .btn.primary { background: var(--gold); color: #1a1a1a; }
+  .btn.ghost { color: var(--gold); }
+  .btn:hover { filter: brightness(1.12); }
+  .shot { border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.55); background: var(--panel); }
+  .note { color: var(--dim); font-size: .85rem; margin-top: 10px; }
+  section { padding: 44px 0; }
+  h2 { margin: 0 0 10px; font-size: 1.6rem; color: var(--gold); }
+  p.intro { margin: 0 0 22px; max-width: 760px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin-bottom: 34px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .card p { margin: 0; color: #c9c9c9; font-size: .95rem; }
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 26px; display: grid; gap: 14px; }
+  ol.steps li { counter-increment: s; position: relative; padding: 14px 18px 14px 62px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 16px; top: 12px; width: 32px; height: 32px; border-radius: 50%; background: var(--gold); color: #1a1a1a; font-weight: 700; display: grid; place-items: center; }
+  code { background: #0d0d0d; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: .9em; color: var(--best); }
+  .shots { display: grid; gap: 28px; }
+  figure { margin: 0; }
+  figure img { margin: 0 auto; }
+  figcaption { color: var(--dim); font-size: .9rem; margin: 8px auto 0; }
+  figure.app img, figure.app figcaption { max-width: 902px; }
+  figure.live img, figure.live figcaption { max-width: 420px; }
+  figure.table img, figure.table figcaption { max-width: 630px; }
+  figure.map img, figure.map figcaption { max-width: 780px; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { margin: 10px 0 2px; color: #c9c9c9; }
+  footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 28px 0 40px; color: var(--dim); font-size: .88rem; text-align: center; }
+  footer p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top">StatTracker</a>
+    <a class="link" href="#ingame">Im Spiel</a>
+    <a class="link" href="#pc">Am PC</a>
+    <a class="link" href="#start">Schnellstart</a>
+    <a class="link" href="#faq">FAQ</a>
+    <a class="link" href="https://github.com/Wewoc/WoW-StatTracker">GitHub</a>
+    <a class="lang" href="../" hreflang="en" lang="en">English</a>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <h1>Deine World-of-Warcraft-Charaktere auswerten und vergleichen</h1>
+    <p class="lead">Ein kostenloses WoW-Addon, das Statistiken, Zeit je Zone, Gesammeltes und eine Karte im Spiel zeigt - und ein Windows-Programm, das die Historie behält und alle deine Charaktere vergleicht. Alles bleibt auf deinem Rechner.</p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/Wewoc/WoW-StatTracker/releases/latest">Für Windows herunterladen</a>
+      <a class="btn ghost" href="https://www.curseforge.com/wow/addons/stattracker">Addon bei CurseForge holen</a>
+    </div>
+    <img class="shot" src="../images/stats-de.png" width="1920" height="1140" alt="StatTracker-Seite, die fünf WoW-Charaktere vergleicht: fünf Top-5-Kacheln und eine Tabelle mit hervorgehobenen Bestwerten">
+    <p class="note">Alle Bilder zeigen erfundene Demodaten - ausgedachte Charaktere, Realms und Zahlen. Nur die Item-Bilder und Karten darin stammen aus dem Spiel (© Blizzard Entertainment).</p>
+  </div>
+
+  <section id="ingame">
+    <div class="wrap">
+      <h2>Im Spiel: das Addon</h2>
+      <p class="intro">Das Addon funktioniert allein, ohne das Programm. Es erfasst ab dem Tag, an dem du es installierst.</p>
+      <div class="grid">
+        <div class="card"><h3>Live-Fenster</h3>
+          <p>Ein kleines Fenster für den Charakter, den du spielst: Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit, Raten pro Stunde, deine aktuelle Zone und das Gesammelte. <code>/statlive</code> blendet es ein oder aus.</p></div>
+        <div class="card"><h3>Zeit je Zone und Sammeln</h3>
+          <p>Wie lange du in jeder Zone warst, mit der AFK-Zeit darin, und was du dort gesammelt hast: Kräuter, Erz, Leder, Fisch und entzauberte Materialien. Der Knopf <em>Details</em> listet es für diese Sitzung oder insgesamt.</p></div>
+        <div class="card"><h3>Karte, wo du warst</h3>
+          <p>Der Knopf <em>Karte</em> öffnet die Kontinente in Grau, deine Zonen leuchten von Gelb (wenig) bis Rot (viel), nach Zeit oder nach dem Gesammelten.</p></div>
+      </div>
+      <div class="shots">
+        <figure class="live">
+          <img class="shot" loading="lazy" src="../images/live-de.png" width="792" height="696" alt="Live-Fenster des WoW-Addons mit Statistiken, Gold, Spielzeit, aktueller Zone, Gesammeltem und den Knöpfen Details und Karte">
+          <figcaption>Das Live-Fenster im Spiel. Illustration mit erfundenen Demo-Werten, kein Screenshot des Spiels.</figcaption>
+        </figure>
+        <figure class="table">
+          <img class="shot" loading="lazy" src="../images/details-de.png" width="1260" height="568" alt="Detailfenster des Addons: Zeit, AFK-Zeit, Kräuter, Erz, Leder und Fisch je Zone">
+          <figcaption>Die Details aller Zonen. Illustration mit erfundenen Demo-Werten, kein Screenshot des Spiels.</figcaption>
+        </figure>
+        <figure class="map">
+          <img class="shot" loading="lazy" src="../images/addonmap-de.png" width="1554" height="1172" alt="Kartenfenster des Addons: ein grauer WoW-Kontinent, die besuchten Zonen leuchten von Orange bis Rot">
+          <figcaption>Die Karte im Spiel in der dunklen Darstellung. Illustration mit erfundenen Demo-Werten, kein Screenshot des Spiels. Karte © Blizzard Entertainment.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="pc">
+    <div class="wrap">
+      <h2>Am PC: das Programm</h2>
+      <p class="intro">StatTracker für Windows liest, was das Addon gespeichert hat, behält es in einer lokalen Datenbank und zeigt es als Seiten im eigenen Fenster, im Browser oder in Excel.</p>
+      <div class="grid">
+        <div class="card"><h3>Charaktere vergleichen</h3>
+          <p>Alle deine Charaktere nebeneinander: suchen, nach Kategorie filtern, nur Unterschiede zeigen, sortieren und den besten Wert jeder Zeile sehen.</p></div>
+        <div class="card"><h3>Zonen und Heatmap-Karte</h3>
+          <p>Eine Tabelle mit Zeit und Gesammeltem je Zone und eine Karte der Kontinente, auf der die besuchten Zonen von Gelb bis Rot eingefärbt sind.</p></div>
+        <div class="card"><h3>Gold, Kills und Tode pro Stunde</h3>
+          <p>Raten pro Spielstunde je Charakter und insgesamt, dazu was seit einem früheren Scan dazugekommen ist. Lässt sich eine Zahl nicht berechnen, nennt die Seite den Grund.</p></div>
+        <div class="card"><h3>Spielzeit und Sitzungen</h3>
+          <p>Wie oft und wie lange du jeden Charakter spielst, mit zwei Heatmaps: nach Wochentag und Uhrzeit und als Kalender.</p></div>
+        <div class="card"><h3>Verlaufsdiagramme und Ausrüstung</h3>
+          <p>Eine Seite je Charakter: Statistiken, Itemlevel und Kontostand im Verlauf und die Ausrüstung jedes Scans, verglichen mit dem davor.</p></div>
+        <div class="card"><h3>Top 5, Gruppen und Excel</h3>
+          <p>Fünf Kacheln deiner Wahl, Gruppen nach Klasse, Rasse, Fraktion oder Realm und ein Excel-Export.</p></div>
+        <div class="card"><h3>Deine Daten bleiben bei dir</h3>
+          <p>Jeder Scan bleibt in einer lokalen Datenbank. Kein Konto, keine Cloud. Charaktere lassen sich weglassen oder löschen.</p></div>
+      </div>
+      <div class="shots">
+        <figure>
+          <img class="shot" loading="lazy" src="../images/map-de.png" width="1872" height="820" alt="Heatmap-Karte der World-of-Warcraft-Zonen: zwei Kontinente, die besuchten Zonen nach Zeit von Gelb bis Rot eingefärbt">
+          <figcaption>Wo du warst und wie lange, oder wo du wie viel gesammelt hast. Karte © Blizzard Entertainment.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/zones-de.png" width="1920" height="1140" alt="Zonentabelle mit Zeit, AFK-Zeit und gesammelten Kräutern, Erzen, Leder und Fischen">
+          <figcaption>Zeit und Gesammeltes je Zone.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/compare-de.png" width="1920" height="1140" alt="Die Statistik-Seite mit einem abgewählten Charakter und nach einem Charakter sortierter Tabelle">
+          <figcaption>Charaktere vergleichen; der beste Wert jeder Zeile ist grün.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/groups-de.png" width="1920" height="1200" alt="Gruppen-Block: Charaktere nach Fraktion mit Level, Spielzeit und Raten pro Stunde">
+          <figcaption>Gruppen nach Klasse, Rasse, Fraktion oder Realm.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/rates-de.png" width="1920" height="1140" alt="Raten pro Spielstunde: getötete Kreaturen, Ehrenhafte Siege, Tode und Gold">
+          <figcaption>Raten pro Spielstunde, je Charakter und insgesamt.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/recent-de.png" width="1920" height="1140" alt="Zuletzt dazugekommen: Zuwachs jedes Charakters seit einem früheren Scan">
+          <figcaption>Was seit einem früheren Scan dazugekommen ist.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/sessions-de.png" width="1920" height="1710" alt="Spielsitzungen je Charakter mit Heatmap nach Wochentag und Uhrzeit und Kalender">
+          <figcaption>Spielsitzungen und wann du spielst.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/history-de.png" width="1920" height="1320" alt="Verlaufsseite eines Charakters: Statistiken über zwölf Scans">
+          <figcaption>Statistiken über die Scans verfolgen.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/balance-de.png" width="1920" height="1320" alt="Kontostand eines Charakters über die Spielsitzungen">
+          <figcaption>Der Kontostand über deine Spielsitzungen.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" loading="lazy" src="../images/character-de.png" width="1920" height="1650" alt="Ausrüstung eines Charakters mit Itemlevel, Verzauberungen und Werten, verglichen mit dem vorigen Scan">
+          <figcaption>Die Ausrüstung eines Scans; geänderte Slots sind markiert. Item-Bilder © Blizzard Entertainment.</figcaption>
+        </figure>
+        <figure class="app">
+          <img class="shot" loading="lazy" src="../images/app-de.png" width="1770" height="1080" alt="Das StatTracker-Programmfenster: WoW-Ordner, Account, Addon installieren und der Knopf zum Einlesen">
+          <figcaption>Das Programmfenster.</figcaption>
+        </figure>
+        <figure class="app">
+          <img class="shot" loading="lazy" src="../images/top5-de.png" width="1770" height="612" alt="Der Reiter Top 5: fünf Zeilen zur Wahl der Kacheln der Statistik-Seite">
+          <figcaption>Die fünf Kacheln wählen.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <h2>Schnellstart</h2>
+      <p class="intro">Nur im Spiel: Installiere das Addon über <a href="https://www.curseforge.com/wow/addons/stattracker">CurseForge</a> oder deinen Addon-Manager, logge dich ein und gib <code>/statlive</code> ein. Mit dem Programm:</p>
+      <ol class="steps">
+        <li><strong>Lade</strong> <code>StatTracker.zip</code> aus dem neuesten Release, entpacke sie in einen eigenen Ordner (nicht <code>C:\Program Files</code>) und starte <code>StatTracker.exe</code>. Python ist nicht nötig; der Download ist etwa 160 MB groß, weil er seine eigene Browser-Engine mitbringt.</li>
+        <li>Wähle deinen <strong>WoW-Ordner</strong> und den Account, dann die Spielversion, und klicke auf <strong>Addon installieren / aktualisieren</strong>.</li>
+        <li>Im Spiel, einmal pro Charakter: <code>/statscan</code>. Auf „Stat-Sync fertig“ warten, dann <code>/reload</code> oder ausloggen.</li>
+        <li><strong>Einlesen + öffnen</strong> im Programm, oder <strong>Excel exportieren</strong>.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <h2>FAQ</h2>
+      <details><summary>Brauche ich das Programm, oder reicht das Addon?</summary>
+        <p>Das Addon allein gibt dir das Live-Fenster, die Details aller Zonen und die Karte im Spiel. Das Programm ergänzt die Historie, den Vergleich der Charaktere und die Diagramme.</p></details>
+      <details><summary>Welche Spielversionen funktionieren?</summary>
+        <p><strong>Retail</strong> und <strong>WoW Forever</strong> sind getestet und funktionieren. <strong>BC Anniversary</strong> funktioniert <em>nicht</em>: Es stellt keine Statistiken bereit. Alle anderen Versionen sind ungetestet.</p></details>
+      <details><summary>Werden meine Daten irgendwohin gesendet?</summary>
+        <p>Nein. Statistiken, Datenbank und Seiten bleiben auf deinem Rechner. Die einzigen Netzwerkanfragen sind die optionalen Prüfungen auf ein neues Release bei GitHub und die Downloads, die du auslöst.</p></details>
+      <details><summary>Woher kommen die Item-Bilder und Karten?</summary>
+        <p>Aus den Spieldateien deiner eigenen WoW-Installation, nur lesend und auf deinem Rechner. Sie gehören Blizzard Entertainment und sind nicht Teil von StatTracker. Das Lesen lässt sich in den Einstellungen abschalten.</p></details>
+      <details><summary>Windows warnt vor der Datei.</summary>
+        <p>Das Programm ist nicht signiert, daher zeigt SmartScreen eventuell eine Warnung: <em>Weitere Informationen</em>, dann <em>Trotzdem ausführen</em>. Der Quellcode ist offen, und jedes Update wird gegen eine veröffentlichte Prüfsumme geprüft.</p></details>
+      <details><summary>Wie deinstalliere ich es?</summary>
+        <p>Nutze <em>Addon deinstallieren</em> im Programm (es fragt, bevor es die vom Addon in WoW gespeicherten Daten anfasst) und lösche danach den Programmordner.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>&copy; 2026 Wewoc &middot; GNU General Public License v3.0 oder neuer &middot; <a href="https://github.com/Wewoc/WoW-StatTracker">GitHub</a></p>
+    <p>Bereitgestellt „wie besehen“, ohne Gewährleistung jeglicher Art. Nutzung auf eigenes Risiko.</p>
+    <p>Ein Fan-Werkzeug. World of Warcraft ist eine Marke von Blizzard Entertainment, die mit diesem Projekt nicht verbunden ist.</p>
+  </div>
+</footer>
+</body>
+</html>

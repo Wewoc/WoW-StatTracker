@@ -24,6 +24,10 @@
 --   * the Tauren harvest of WoW Forever first grows a duplicate of a herb and harvests that: the original, taken with the normal
 --     cast soon after in the same zone and giving one of the same items, is the same node (only its items count);
 --   * after a /reload the counting goes on with the record of the session (the first minute of a session has no record yet).
+--
+-- Gather.Place(zone) says where a zone "m<id>" lies, for a map in the program: its continent, the rectangle of the zone on it
+-- and the art tiles of the continent. It only asks the game and keeps nothing; StatTrackerSessions.lua saves what it answers.
+-- Gather.Continents() and Gather.Art(map) give the map window every continent of the game, also those never visited.
 
 local ADDON, ns = ...
 if type(ns) ~= "table" then ns = {} end
@@ -31,7 +35,10 @@ local Gather = {}
 ns.Gather = Gather
 
 local MAP_ZONE = 3                              -- Enum.UIMapType.Zone
+local MAP_CONTINENT = 2                         -- Enum.UIMapType.Continent
 local MAP_STEPS = 6                             -- how far up from a map the zone is searched
+local AREA_GRID = 12                            -- points across and down a zone's rectangle, to find one inside it
+local MAX_MAP = 4000                            -- map ids asked for the continents
 local RECHECK = { 1, 3, 10 }                    -- seconds after an event: the map and UnitOnTaxi answer late
 
 local LOOT_WAIT = 3                             -- seconds between a gathering cast and its loot window at most
@@ -112,6 +119,103 @@ local function Where()
     local zone, name = Instance()
     if zone then return zone, name end
     return Zone()
+end
+
+-- ---------------------------------------------------------------------------------------------------- the place on the map
+
+local function Number(v) return Readable(v) and Finite(v) end
+
+local function Art(map)                         -- the picture of a continent: its size, the size of a tile and the file of every tile; or nil
+    local layers = Read(C_Map.GetMapArtLayers, map)
+    local layer = type(layers) == "table" and layers[1] or nil
+    if type(layer) ~= "table" then return nil end
+    local art = { width = layer.layerWidth, height = layer.layerHeight, tileWidth = layer.tileWidth, tileHeight = layer.tileHeight }
+    for _, field in ipairs({ "width", "height", "tileWidth", "tileHeight" }) do
+        if not Number(art[field]) or art[field] <= 0 then return nil end
+    end
+    local files = Read(C_Map.GetMapArtLayerTextures, map, 1)
+    if type(files) ~= "table" then return nil end
+    art.tiles = {}
+    for i, file in ipairs(files) do
+        if not Number(file) then return nil end      -- a picture with a hole would be put together wrongly
+        art.tiles[i] = file
+    end
+    return art.tiles[1] and art or nil
+end
+
+function Gather.Art(map)                        -- the picture of a map, or nil
+    if type(C_Map) ~= "table" then return nil end
+    return Art(map)
+end
+
+function Gather.Here()                          -- the continent the character stands on (map id and name), or nil
+    if type(C_Map) ~= "table" then return nil end
+    local map = Read(C_Map.GetBestMapForUnit, "player")
+    for _ = 1, MAP_STEPS do
+        if not Number(map) or map <= 0 then return nil end
+        local info = Read(C_Map.GetMapInfo, map)
+        if type(info) ~= "table" or not Readable(info.mapType) then return nil end
+        if info.mapType == MAP_CONTINENT then return map, Text(info.name) end
+        map = info.parentMapID
+    end
+    return nil
+end
+
+local continents                                -- { { id, name } }, asked once
+function Gather.Continents()
+    if continents then return continents end
+    if type(C_Map) ~= "table" or not Have(C_Map.GetMapInfo) then return {} end
+    local out = {}
+    for id = 1, MAX_MAP do
+        local info = Read(C_Map.GetMapInfo, id)
+        if type(info) == "table" and Readable(info.mapType) and info.mapType == MAP_CONTINENT and Text(info.name) then
+            out[#out + 1] = { id = id, name = info.name }
+        end
+    end
+    continents = out
+    return out
+end
+
+-- The area of a zone as the game lights it up on its continent: { file, texX, texY (the used part of the picture), left, top, width, height
+-- (where it goes, fractions of the continent) }, or nil. The game is asked at points of the zone's rectangle until one lies in the zone.
+local function Area(id, map, minX, maxX, minY, maxY)
+    if not Have(C_Map.GetMapInfoAtPosition) or not Have(C_Map.GetMapHighlightInfoAtPosition) then return nil end
+    for j = 1, AREA_GRID do
+        for i = 1, AREA_GRID do
+            local x = minX + (maxX - minX) * (i - 0.5) / AREA_GRID
+            local y = minY + (maxY - minY) * (j - 0.5) / AREA_GRID
+            local info = Read(C_Map.GetMapInfoAtPosition, map, x, y)
+            if type(info) == "table" and Readable(info.mapID) and info.mapID == id then
+                local ok, file, _, texX, texY, w, h, left, top = pcall(C_Map.GetMapHighlightInfoAtPosition, map, x, y)
+                if ok and Number(file) and file > 0 and Number(texX) and texX > 0 and Number(texY) and texY > 0 and Number(w) and w > 0
+                    and Number(h) and h > 0 and Number(left) and Number(top) then
+                    return { file = file, texX = texX, texY = texY, left = left, top = top, width = w, height = h }
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- { map = continent, rect = { minX, maxX, minY, maxY } } (fractions of the continent) and the continent { name, width, height, tileWidth,
+-- tileHeight, tiles } (nil: no picture); nothing for a zone without a place (an instance, travel, a map that lies on no continent).
+function Gather.Place(zone)
+    local id = type(zone) == "string" and tonumber(zone:match("^m(%d+)$")) or nil
+    if not id or type(C_Map) ~= "table" or not Have(C_Map.GetMapRectOnMap) then return nil end
+    local map, info = id, nil
+    for _ = 1, MAP_STEPS do
+        info = Read(C_Map.GetMapInfo, map)
+        if type(info) ~= "table" or not Readable(info.mapType) then return nil end
+        if info.mapType == MAP_CONTINENT then break end
+        map = info.parentMapID
+        if not Number(map) or map <= 0 then return nil end
+    end
+    if info.mapType ~= MAP_CONTINENT then return nil end
+    local ok, minX, maxX, minY, maxY = pcall(C_Map.GetMapRectOnMap, id, map)
+    if not ok or not (Number(minX) and Number(maxX) and Number(minY) and Number(maxY)) or maxX <= minX or maxY <= minY then return nil end
+    local art = Art(map)
+    if art then art.name = Text(info.name) end
+    return { map = map, rect = { minX, maxX, minY, maxY }, area = Area(id, map, minX, maxX, minY, maxY) }, art
 end
 
 -- ---------------------------------------------------------------------------------------------------- counting
@@ -315,6 +419,31 @@ local function OnTaken(slot)
         if not grown or grown.source ~= found.source then grown = { source = found.source, items = {} } end
         grown.zone, grown.at, grown.items[found.item] = b.zone, time(), true
     end
+end
+
+-- For the live window: the zone the character is in (zone, name, time and afk of this session there; missing while it is not known) and what
+-- the session gathered: pieces per kind in this zone (here) and in all zones (total), and per item { count, name }. nil: no counters for
+-- this session. Reads nothing from the game; the names of items of before a /reload are the saved ones (only read).
+function Gather.Now(key, start)
+    if not bound or bound.key ~= key or bound.start ~= start then return nil end
+    Flush()
+    local saved = type(StatTrackerSessions) == "table" and StatTrackerSessions.itemNames
+    if type(saved) ~= "table" then saved = {} end
+    local out = { here = {}, total = {}, items = {} }
+    for zone, entry in pairs(bound.zones) do
+        for kind, found in pairs(entry.gather or {}) do
+            for item, count in pairs(found.items) do
+                out.total[kind] = (out.total[kind] or 0) + count
+                if zone == bound.zone then out.here[kind] = (out.here[kind] or 0) + count end
+                local one = out.items[item] or { count = 0, name = itemNames[item] or Text(saved[item]) }
+                one.count = one.count + count
+                out.items[item] = one
+            end
+        end
+    end
+    local entry = bound.zone and bound.zones[bound.zone]
+    if entry then out.zone, out.name, out.time, out.afk = bound.zone, names[bound.zone], entry.time, entry.afk end
+    return out
 end
 
 -- The counters of this session as they are now and the names of their zones (copies), or nil. Reads nothing from the game.

@@ -16,6 +16,8 @@ locks the controls of a page without the program is left out of these copies (th
   shot-compare.html  one character deselected, sorted by the first character
   shot-groups.html   the Groups block opened: by faction, two more statistics added
   shot-sessions.html the Sessions block and the block "When I play" (the two heatmaps) opened
+  shot-zones.html    the Zones block opened (invented time in zones and invented gathering)
+  shot-map.html      the Map block opened; with --maps-from-game WOW_FOLDER it shows the game's continents, else circles on an empty ground
   shot-recent.html   the block "Added lately" opened (only with --snapshots: it compares two scans)
 The pictures of the program window (Settings and Top 5 tab) are made from this output by tools/make_window_shots.py.
 
@@ -398,7 +400,7 @@ def read_game_icons(folder, game_dir, product="wow"):
 
 def _lua_value(v):
     if isinstance(v, dict):
-        return "{ " + ", ".join(f'["{k}"] = {_lua_value(x)}' for k, x in v.items()) + " }"
+        return "{ " + ", ".join((f'["{k}"]' if isinstance(k, str) else f"[{k}]") + f" = {_lua_value(x)}" for k, x in v.items()) + " }"
     if isinstance(v, list):
         return "{ " + ", ".join(f"[{n}] = {_lua_value(x)}" for n, x in enumerate(v, 1)) + " }"
     return _lua_str(v) if isinstance(v, str) else repr(v)
@@ -415,6 +417,85 @@ def _gear_lines(c, i, back):
              f'\t\t\t["ilvlTotal"] = {round(equipped + g[6], 2)}, ["ilvlEquipped"] = {equipped},', '\t\t\t["gear"] = {']
     lines += [f"\t\t\t\t[{slot}] = {_lua_value(item)}," for slot, item in items.items()]
     return lines + ["\t\t\t},"]
+
+
+# Invented time in zones and invented gathering for the pictures of the zones block and the map. Only numbers and the game's zone names; where the
+# zones lie and which pictures make up a continent are numbers measured from the game (the addon stores the same): no file of the game is here.
+# Per continent: map id, (English, German name), file data ids of its 12 tiles.
+DEMO_MAPS = {1414: (("Kalimdor", "Kalimdor"), (8025526, 8025566, 8025567, 8025572, 8025573, 8025574, 8025575, 8025576, 8025577, 8025527, 8025548, 8025561)),
+             1415: (("Eastern Kingdoms", "Östliche Königreiche"),
+                    (8023297, 8023301, 8023302, 8023303, 8023304, 8023305, 8023306, 8023307, 8023308, 8023298, 8023299, 8023300))}
+# zone id: (English, German name, map id, rect on the continent (min x, max x, min y, max y), outline file id or None, herb or ore found there)
+DEMO_ZONES = {
+    "m1411": ("Durotar", "Durotar", 1414, (0.5171, 0.6608, 0.448, 0.5917), 137134, ("herb",)),
+    "m1413": ("The Barrens", "Brachland", 1414, (0.3925, 0.6679, 0.456, 0.7314), 137094, ("herb", "mine", "skin")),
+    "m1440": ("Ashenvale", "Eschental", 1414, (0.4176, 0.5743, 0.3313, 0.4879), 137089, ("herb", "mine", "fish")),
+    "m1446": ("Tanaris", "Tanaris", 1414, (0.4697, 0.6572, 0.7612, 0.9487), 137169, ("mine", "skin")),
+    "m1447": ("Azshara", "Azshara", 1414, (0.5528, 0.6906, 0.304, 0.4418), 137090, ("herb", "fish")),
+    "m1420": ("Tirisfal Glades", "Tirisfal", 1415, (0.3684, 0.4967, 0.1546, 0.283), 137175, ("herb",)),
+    "m1425": ("The Hinterlands", "Hinterland", 1415, (0.4993, 0.6087, 0.2557, 0.3651), 137145, ("herb", "mine", "skin")),
+    "m1434": ("Stranglethorn Vale", "Schlingendorntal", 1415, (0.3915, 0.5727, 0.7941, 0.9754), 137165, ("skin", "fish", "herb")),
+    "m1454": ("Orgrimmar", "Orgrimmar", 1414, (0.5638, 0.6019, 0.4291, 0.4672), None, ()),
+}
+# kind: ((item id, English, German), ...)
+DEMO_ITEMS = {"herb": ((2447, "Peacebloom", "Friedensblume"), (765, "Silverleaf", "Silberblatt"), (3356, "Kingsblood", "Königsblut")),
+              "mine": ((2770, "Copper Ore", "Kupfererz"), (2772, "Iron Ore", "Eisenerz")),
+              "skin": ((2318, "Light Leather", "Leichtes Leder"), (4234, "Heavy Leather", "Schweres Leder")),
+              "fish": ((6303, "Raw Slitherskin Mackerel", "Rohe Glitschmakrele"), (6358, "Oily Blackmouth", "Öliges Schwarzmaul"))}
+
+
+def _zones_of(n, r):
+    """The invented `zones` of one session: its time divided among one to three zones, and what was gathered there. A generator of its own,
+    so that the other numbers of the demo stay as they were."""
+    rng = random.Random(f"zones:{n}:{r['start']}")
+    ids = list(DEMO_ZONES)
+    weights = [5 if z in ("m1425", "m1413") else 3 if z in ("m1446", "m1434", "m1440") else 1 for z in ids]
+    picked = []
+    for _ in range(rng.randint(1, 3)):
+        zone = rng.choices(ids, weights)[0]
+        if zone not in picked:
+            picked.append(zone)
+    total, left, afk = r["stop"] - r["start"], r["stop"] - r["start"], r["afk"]
+    zones = {}
+    for k, zone in enumerate(picked):
+        seconds = left if k == len(picked) - 1 else rng.randint(left // 4, left * 3 // 4)
+        left -= seconds
+        entry = {"time": seconds, "afk": afk * seconds // total}
+        gather = {}
+        for kind in DEMO_ZONES[zone][5]:
+            nodes = seconds // rng.randint(300, 900)
+            if nodes and rng.random() < 0.7:
+                items = {}
+                for _ in range(nodes):
+                    item = rng.choice(DEMO_ITEMS[kind])[0]
+                    items[item] = items.get(item, 0) + rng.randint(1, 3)
+                gather[kind] = {"nodes": nodes, "items": items}
+        if gather:
+            entry["gather"] = gather
+        zones[zone] = entry
+    return zones
+
+
+def _zone_variables(records, i):
+    """zoneNames, itemNames, zonePlaces and maps of the addon for the zones of `records`, in language i."""
+    used = sorted({z for r in records for z in r["zones"]})
+    items = sorted((item, names[i]) for kind in DEMO_ITEMS.values() for item, *names in kind)
+    places = {}
+    for zone in used:
+        _en, _de, map_id, rect, file_id, _kinds = DEMO_ZONES[zone]
+        places[zone] = {"map": map_id, "rect": list(rect)}
+        if file_id:
+            places[zone]["area"] = {"file": file_id, "texX": 1, "texY": 0.666667, "left": rect[0], "top": rect[2],
+                                    "width": round(rect[1] - rect[0], 4), "height": round(rect[3] - rect[2], 4)}
+    maps = {map_id: {"name": names[i], "width": 1002, "height": 668, "tileWidth": 256, "tileHeight": 256, "tiles": list(tiles)}
+            for map_id, (names, tiles) in DEMO_MAPS.items()}
+    tables = (("zoneNames", {z: DEMO_ZONES[z][i] for z in used}), ("itemNames", dict(items)), ("zonePlaces", places), ("maps", maps))
+    out = []
+    for name, table in tables:
+        out.append(f'\t["{name}"] = {{')
+        out += [f"\t\t[{_lua_str(k) if isinstance(k, str) else k}] = {_lua_value(v)}," for k, v in table.items()]
+        out.append("\t},")
+    return out
 
 
 def _sessions(n, c):
@@ -443,15 +524,15 @@ def _sessions(n, c):
     return records
 
 
-def _session_lines(k, snapshots):
+def _session_lines(k, snapshots, i):
     """The variable StatTrackerSessions as of snapshot k: every session that had ended by the scan of its character."""
     records = []
     for n, c in enumerate(CHARS):
         until = datetime.strptime(_scan_values(c, k, snapshots)[0], "%Y-%m-%d %H:%M:%S").timestamp()
-        records += [r for r in _sessions(n, c) if r["stop"] <= until]
+        records += [dict(r, zones=_zones_of(n, r)) for r in _sessions(n, c) if r["stop"] <= until]
     records.sort(key=lambda r: (r["start"], r["key"]))
     return ["StatTrackerSessions = {", '\t["version"] = 1,', '\t["sessions"] = {',
-            *(f"\t\t{_lua_value(r)}," for r in records), "\t},", "}"]
+            *(f"\t\t{_lua_value(r)}," for r in records), "\t},", *_zone_variables(records, i), "}"]
 
 
 def build_lua(lang, k=None, snapshots=1):
@@ -481,7 +562,7 @@ def build_lua(lang, k=None, snapshots=1):
                 *_gear_lines(c, i, snapshots - 1 - k),
                 *_rep_lines(n),
                 "\t\t},"]
-    out += ["\t},", "}", *_session_lines(k, snapshots), ""]
+    out += ["\t},", "}", *_session_lines(k, snapshots, i), ""]
     return "\n".join(out)
 
 
@@ -524,6 +605,9 @@ def shot_variants(html, scratch):
     sessions = _opened(_opened(stats, '<details class="rates" id="sessions">'), '<details class="rates" id="heat">')
     shots = {"shot-stats.html": stats, "shot-rates.html": rates, "shot-compare.html": compare, "shot-groups.html": groups,
              "shot-sessions.html": sessions}
+    if payload.get("zones"):
+        shots["shot-zones.html"] = _opened(stats, '<details class="rates" id="zones">')
+        shots["shot-map.html"] = _opened(stats, '<details class="rates" id="map">')
     if payload.get("recent"):                                  # only with two scans (--snapshots)
         shots["shot-recent.html"] = _opened(stats, '<details class="rates" id="recent">')
     return shots
@@ -547,7 +631,7 @@ def _import(args, show_all):
             print(line)
 
 
-def make(out_dir, lang, snapshots=1, game=None):
+def make(out_dir, lang, snapshots=1, game=None, maps=None):
     """Writes the demo for one language into <out_dir>/<lang>/ and returns that folder. With snapshots > 1
     the characters get that many scans, imported one after the other, and the history pages, which show
     invented placeholder tiles for the items; with `game` = (WoW folder, product) they show the pictures of the
@@ -578,6 +662,8 @@ def make(out_dir, lang, snapshots=1, game=None):
             args = ["--input", str(lua), "--db", str(db), "--output", str(page), "--top5", json.dumps(list(DEMO_TOP5))]
             if snapshots > 1:
                 args += ["--history-dir", str(history), "--icons-dir", str(icons)]
+                if maps and k == snapshots - 1:          # the continents and outlines of the map, from the game version that has them
+                    args += ["--game-dir", maps[0], "--product", maps[1]]
             _import(args, show_all=k == snapshots - 1)
     finally:
         i18n.set_language(previous)
@@ -604,14 +690,21 @@ def main(argv=None):
                     help="show the pictures of the game instead of placeholder tiles on the history pages: read from this "
                          "WoW installation into <out>/<lang>/icons/ (needs --snapshots 2 or more; keep --out outside the repository)")
     ap.add_argument("--product", default="wow", help="the product of the game version in .build.info (default wow)")
+    ap.add_argument("--maps-from-game", metavar="WOW_FOLDER",
+                    help="draw the continents of the map block: their pictures and the outlines of the zones are read from this WoW "
+                         "installation into <out>/<lang>/maps/ (needs --snapshots 2 or more; keep --out outside the repository)")
+    ap.add_argument("--maps-product", default="wowf", help="the product of that game version in .build.info (default wowf, WoW Forever)")
     a = ap.parse_args(argv)
     if not 1 <= a.snapshots <= MAX_SNAPSHOTS:
         ap.error(f"--snapshots must be between 1 and {MAX_SNAPSHOTS}")
     if a.icons_from_game and a.snapshots < 2:
         ap.error("--icons-from-game needs --snapshots 2 or more: the pictures are for the history pages")
+    if a.maps_from_game and a.snapshots < 2:
+        ap.error("--maps-from-game needs --snapshots 2 or more")
     game = (a.icons_from_game, a.product) if a.icons_from_game else None
+    maps = (a.maps_from_game, a.maps_product) if a.maps_from_game else None
     for lang in (LANGS if a.lang == "both" else (a.lang,)):
-        print(make(a.out, lang, a.snapshots, game))
+        print(make(a.out, lang, a.snapshots, game, maps))
 
 
 if __name__ == "__main__":

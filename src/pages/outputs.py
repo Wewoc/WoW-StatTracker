@@ -10,8 +10,9 @@
 # The icons and the history pages are extras: a failure there becomes a warning line and never stops the import
 # or the stats page. build_outputs makes all of them in their order (icons, history pages, stats page) for a connection;
 # rebuild_outputs does the same from the database alone, without the SavedVariables file and without writing to the
-# database. Needs page_payload, layout, paths, i18n, stat_history and wow_icons. Moved out of stat_parser.py; rules unchanged.
+# database. Needs page_payload, layout, paths, i18n, stat_history, wow_icons and map_art (the pictures of the map). Moved out of stat_parser.py; rules unchanged.
 
+import base64
 import json
 import os
 import sys
@@ -20,6 +21,7 @@ from urllib.parse import quote
 
 from core import paths
 from core.i18n import t
+from game import map_art
 from game import wow_icons
 from pages import page_payload
 from pages import stat_history
@@ -84,6 +86,44 @@ def update_icons(conn, icons_dir, game_dir, product, extract=None):
     if run.error:
         lines.append(t("parse_warn_icons", error=run.error))
     return chars, lines
+
+
+# ------------------------------------------------------------- map pictures
+def add_map_images(conn, payload, icons_dir, game_dir=None, product=None, extract=None):
+    """Puts the pictures of the continents of the page into payload["zones"]["images"] ({map id: data URI}) and the outlines of its zones
+    into payload["zones"]["areas"] ({zone: SVG path}): the missing ones are read from
+    the game files first (map_art.extract, only with game_dir and product), kept in the folder "maps" next to the icons folder. Returns lines
+    to print. A failure never stops the page: it becomes a warning line and the map keeps its circles on an empty ground."""
+    zones = (payload or {}).get("zones") or {}
+    if not zones.get("maps") or not icons_dir:
+        return []
+    maps_dir, lines, images, outlines = Path(icons_dir).parent / "maps", [], {}, {}
+    try:
+        entries = page_payload.map_entries(conn, zones["maps"])
+        areas = page_payload.area_entries(conn, zones.get("places") or {})
+        if game_dir and product:
+            run = (extract or map_art.extract)(entries, maps_dir, game_dir, product, areas=areas)
+            if run.written or run.traced:
+                lines.append(t("parse_out_maps", count=len(run.written) + len(run.traced), path=maps_dir))
+            if run.failed or run.lost:
+                lines.append(t("parse_note_maps_missing", count=len(run.failed) + len(run.lost)))
+            if run.error:
+                lines.append(t("parse_warn_maps", error=run.error))
+        for entry in entries:
+            path = map_art.image_path(maps_dir, entry)
+            if path.is_file():
+                images[str(entry["map_id"])] = "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+        for area in areas:
+            path = map_art.area_path(maps_dir, area)
+            if path.is_file():
+                outlines[area["zone"]] = path.read_text(encoding="ascii")
+    except Exception as exc:     # a bug or an odd installation must not cost the page
+        lines.append(t("parse_warn_maps", error=f"{type(exc).__name__}: {exc}"))
+    if images:
+        zones["images"] = images
+    if outlines:
+        zones["areas"] = outlines
+    return lines
 
 
 # ------------------------------------------------------------- history pages
@@ -156,8 +196,9 @@ def build_outputs(conn, html_path, changed, history_dir=None, icons_dir=None, ga
     history, history_lines = (update_history_pages(conn, history_dir, html_path, changed, icons_dir, hidden)
                               if history_dir else (None, []))
     payload = page_payload.build_payload(conn, history=history, top5=top5, rules=rules)
+    map_lines = add_map_images(conn, payload, icons_dir, game_dir, product)
     write_html(payload, Path(html_path))
-    return payload, icon_lines + history_lines
+    return payload, icon_lines + history_lines + map_lines
 
 
 def rebuild_outputs(db_path, html_path, history_dir=None, icons_dir=None, top5=None, rules=None):

@@ -20,7 +20,8 @@ def test_every_character_gets_a_box_and_all_start_ticked():
     for key in KEYS:
         assert f'<label><input type="checkbox" id="chk_{key}" data-pick data-name="{key}" checked> {key}</label>' in html
     assert html.index("A-One") < html.index("B-Two") < html.index("C-Three")
-    assert html.startswith('<div class="bar chars" id="chars"><button type="button" id="toggleAll" data-action="pick_all" data-then="selection">')
+    assert html.startswith('<div class="bar chars" id="chars"><span class="chead">')
+    assert '</span></span><button type="button" id="toggleAll" data-action="pick_all" data-then="selection">' in html
     assert f">{ui('en', 'deselect_all')}</button>" in html                       # everything is ticked: the button takes all off
     assert_well_formed(html)
 
@@ -119,3 +120,11 @@ def test_the_layout_places_it_at_four_and_asks_it_when_the_selection_changes():
     assert answers[4] == [{"id": "toggleAll", "html": ui("en", "select_all")}] and view.selected == ["A-One", "B-Two"]
     assert layout.dispatch(view, 4, "pick_all", {"controls": {"A-One": True, "B-Two": True, "C-Three": False}})[-1]["html"] == ui("en", "deselect_all")
     assert layout.fill('<div data-slot="4"></div>', payload).count('data-pick') == 3
+
+
+def test_the_heading_says_what_the_selection_changes_in_both_languages():
+    from core import i18n
+    for lang, title, word in (("de", "Charaktere auswählen", "darunter"), ("en", "Choose characters", "below")):
+        html = char_picker.render({"chars": [{"key": "A-"}], "ui": i18n.html_strings(lang)})
+        head = html.split('<span class="chead">')[1].split("<button")[0]
+        assert title in head and word in head

@@ -28,9 +28,10 @@ def toc_version():
 def test_the_rows_are_what_the_addon_writes_for_the_invented_session(lang):
     title, rows = make_live_shot.window_content(lang)
     assert title == "StatTracker v" + toc_version()
-    assert rows[0] == {"label": "Mirella-Dawnspire", "value": "", "state": "HEAD"}
+    since = {"en": "since 2026-10-03, level 12", "de": "seit 2026-10-03, Stufe 12"}[lang]
+    assert rows[0] == {"label": "Mirella-Dawnspire", "value": since, "state": "HEAD"}
     live = [r for r in rows if r["state"] == "LIVE"]
-    assert len(live) == 9                                            # five statistics, session gold, played time, two rates
+    assert len(live) == 11                                           # five statistics, session gold, played time, two rates, zone, gathered
     assert not any(r["state"] in ("UNKNOWN", "SNAPSHOT") for r in rows)
     assert [r["state"] for r in rows[-2:]] == ["FOOT", "FOOT"]
     values = {r["label"]: r["value"] for r in rows}
@@ -53,11 +54,26 @@ def test_the_picture_is_a_png_of_the_size_of_the_window_and_is_made_the_same_eve
     make_live_shot.draw(title, rows, b)
     data = a.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n" and data == b.read_bytes()
-    window_height = make_live_shot.TOP + len(rows) * make_live_shot.ROW_H + make_live_shot.PAD
+    window_height = make_live_shot.TOP + len(rows) * make_live_shot.ROW_H + make_live_shot.PAD + make_live_shot.BUTTON_H
     assert (width, height) == ((make_live_shot.WIDTH + 2 * make_live_shot.MARGIN) * make_live_shot.SCALE,
                                (window_height + 2 * make_live_shot.MARGIN) * make_live_shot.SCALE)
 
 
 def test_the_tool_writes_both_languages(tmp_path):
     assert make_live_shot.main(["--out", str(tmp_path)]) == 0
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["live-de.png", "live-en.png"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["details-de.png", "details-en.png", "live-de.png", "live-en.png"]
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_details_picture_lists_the_invented_zones_and_their_sum(lang):
+    kinds, total, rows = make_live_shot.details_content(lang)
+    assert [key for key, _label in kinds] == ["herb", "mine", "skin", "fish"]
+    assert len(rows) == len(make_live_shot.ZONES) and rows[0][0] == make_live_shot.make_demo.DEMO_ZONES["m1425"][make_live_shot.LANGS.index(lang)]
+    assert total[3] == str(sum(z[3].get("herb", 0) for z in make_live_shot.ZONES))
+
+
+def test_live_picture_shows_the_zone_the_gathering_and_since_when(tmp_path):
+    _title, rows = make_live_shot.window_content("en")
+    labels = {row["label"]: row["value"] for row in rows}
+    assert labels["The Hinterlands"] and labels["Gathered"] == "Herbs 14, Ore 9"
+    assert rows[0]["value"] == f"since {make_live_shot.SINCE}, level {make_live_shot.SINCE_LEVEL}"
