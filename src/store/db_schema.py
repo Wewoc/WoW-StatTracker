@@ -23,9 +23,10 @@ from store import db_backup
 # 6 = new tables session_zones, session_gather, session_gather_items, zone_defs, gather_item_defs (time per zone and what was gathered in a
 # session),
 # 7 = new tables map_defs and zone_places (where a zone lies and the picture of its continent),
-# 8 = new table zone_areas (the shape of a zone on its continent). Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
+# 8 = new table zone_areas (the shape of a zone on its continent),
+# 9 = new tables session_flights and flight_routes (how often a session flew which flight path, and its way). Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def _migrate_0_to_1(conn):
@@ -232,6 +233,24 @@ TABLES_V8 = (
 )
 
 
+# What schema 9 adds: how often a session flew which route (record.flights of the addon), and the way of every route once: its continent and its
+# points "x,y;x,y;..." in 1/10000 of the continent's width and height. A route is the key of the addon ("<continent>:<x,y of the start>:<x,y of
+# the end>"); it belongs to no character. A session without a complete flight has no row, never a 0.
+TABLES_V9 = (
+    """CREATE TABLE IF NOT EXISTS session_flights (
+            session_id INTEGER NOT NULL REFERENCES sessions(session_id),
+            route      TEXT NOT NULL,
+            count      INTEGER NOT NULL,
+            PRIMARY KEY (session_id, route)
+        )""",
+    """CREATE TABLE IF NOT EXISTS flight_routes (
+            route  TEXT PRIMARY KEY,
+            map_id INTEGER NOT NULL,
+            path   TEXT NOT NULL
+        )""",
+)
+
+
 def _migrate_6_to_7(conn):
     """Schema 7 adds the tables of the map. They start empty: the next import of a file of an addon that saves the map data fills them."""
     for statement in TABLES_V7:
@@ -244,7 +263,14 @@ def _migrate_7_to_8(conn):
         conn.execute(statement)
 
 
-MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8}      # target version -> step from the version before
+def _migrate_8_to_9(conn):
+    """Schema 9 adds the tables of the flights. They start empty: the next import of a file fills them, also for sessions that are stored
+    already, as far as the file still has them."""
+    for statement in TABLES_V9:
+        conn.execute(statement)
+
+
+MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -279,6 +305,7 @@ SCHEMA_SQL += ";\n".join(TABLES_V5) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V6) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V7) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V8) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V9) + ";\n"
 
 
 def schema_version(conn):

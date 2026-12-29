@@ -711,6 +711,9 @@ _STRINGS = {
     "html_hide_empty": {"de": "leere ausblenden", "en": "hide empty"},
     "html_map_title": {"de": "Karte", "en": "Map"},
     "html_map_time": {"de": "Zeit", "en": "Time"},
+    "html_map_flights": {"de": "Flüge", "en": "Flights"},
+    "html_map_both": {"de": "Zeit + Flüge", "en": "Time + flights"},
+    "html_map_flights_note": {"de": "Eine Linie ist eine Flugroute, je öfter geflogen, desto dicker.", "en": "A line is a flight route, thicker the more often it was flown."},
     "html_map_none": {"de": "Für die ausgewählten Charaktere liegt nichts auf der Karte.", "en": "Nothing of the ticked characters lies on the map."},
     "html_map_off": {"de": "Ohne Kartenpunkt:", "en": "Not on the map:"},
     "html_map_less": {"de": "weniger", "en": "less"},
@@ -720,9 +723,9 @@ _STRINGS = {
     "parse_note_maps_missing": {"de": "HINWEIS: {count} Kartenbilder konnten nicht aus den Spieldateien gelesen werden.", "en": "NOTE: {count} map pictures could not be read from the game files."},
     "parse_warn_maps": {"de": "WARNUNG: Kartenbilder: {error}", "en": "WARNING: map pictures: {error}"},
     "html_picker_title": {"de": "Charaktere auswählen", "en": "Choose characters"},
-    "html_picker_hint": {"de": "Gilt für alles darunter: Karte, Zonen, Gruppen, Ruf und die Statistik-Tabelle. Die Blöcke darüber ändern sich dadurch nicht. "
+    "html_picker_hint": {"de": "Gilt für alles darunter: Karte, Zonen, Gruppen, Spielzeit, Ruf und die Statistik-Tabelle. Die Blöcke darüber ändern sich dadurch nicht. "
                                "Ändern lässt sich die Auswahl im Programmfenster.",
-                         "en": "Applies to everything below: map, zones, groups, reputation and the statistics table. The blocks above do not change. "
+                         "en": "Applies to everything below: map, zones, groups, played time, reputation and the statistics table. The blocks above do not change. "
                                "The selection can be changed in the program window."},
     "html_select_all": {"de": "Alle auswählen", "en": "Select all"},
     "html_deselect_all": {"de": "Alle abwählen", "en": "Deselect all"},
@@ -797,6 +800,9 @@ _STRINGS = {
               "Duration = end minus start (AFK counts). Latest session: duration and change of gold. "
               "Recorded since addon 0.3.0; the file is written at /reload or logout only, and the addon keeps just a limited number of the latest sessions of the account.",
     },
+    "html_played_title": {"de": "Spielzeit nach Klasse", "en": "Time played by class"},
+    "html_played_missing": {"de": "Ohne bekannte Spielzeit, nicht mitgezählt:", "en": "Without a known played time, not counted:"},
+    "html_played_note": {"de": "Gesamte Spielzeit aus dem neuesten Scan. Je kräftiger das Gold, desto mehr Zeit; welche Charaktere dazugehören, zeigt der Mauszeiger.", "en": "Total played time from the newest scan. The stronger the gold, the more time; hover over a field for its characters."},
     "html_groups_title": {"de": "Gruppen", "en": "Groups"},
     "html_groups_by": {"de": "Gruppieren nach", "en": "Group by"},
     "html_groups_by_class": {"de": "Klasse", "en": "Class"},

@@ -6,13 +6,16 @@
 -- counted. The numbers are those of the details window (Details.Table); where a zone lies and what it looks like is what
 -- StatTrackerSessions.lua saved (zonePlaces, maps). It changes no counted data; only position and look are kept in
 -- StatTrackerUI.settings.map = { point, rel, x, y, light }.
+--   * every button names what is shown now; a click switches (session or total, dark or light) or opens a list;
 --   * the game can only add the highlight pictures as light: the dark ground (default) keeps the colors apart, the light one is the other look;
 --   * the list of the continent button names every continent of the game (Gather.Continents), those with recorded time first and marked
 --     with "*"; of several maps of one name only those with data are listed (else one);
 --     until one is chosen there, the continent with the most time is shown, without any time the one the character stands on;
 --   * every picture is fitted into the same space, whatever its size (Retail's are far larger than Forever's);
 --   * a zone without a picture (a capital) is a dot in the middle of its place; zones without a place (instances, travel) are not shown;
---   * the mouse over a zone names it and its figure; "-" is nothing there;
+--   * what is shown is chosen from a list: the time, the flights (lines on the grey map), both, or a kind of gathering that has pieces;
+--     the lines are the ways StatTrackerGather.lua recorded (Sessions.Flown), the more often flown the thicker, after the landing;
+--   * the mouse over a zone names it and its figure; "-" is nothing there; with the flights alone it only names the zone;
 --   * while it is shown it is drawn again every few seconds; closed, nothing runs.
 
 local ADDON, ns = ...
@@ -28,6 +31,10 @@ local TOP, PAD, BOTTOM = 56, 10, 26
 local LIGHT_LAYERS, DARK_LAYERS = 5, 2    -- how often a highlight picture is added on itself
 local DARK_SHADE = 0.35                   -- the brightness of the ground of the dark look
 local DOT_SMALL, DOT_LARGE = 10, 22
+local LINE_COLOR = { 0.45, 0.8, 1, 0.9 }  -- light blue: apart from the yellow to red of the zones
+local LINE_THIN, LINE_THICK, LINE_STEP = 2, 5, 0.5
+local LINE_MIN = 4                        -- a piece of a line is at least this long: fewer pieces, no visible difference
+local CHOICE_X, CHOICE_W = 288, 120       -- the button of what is shown and its list
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local REFRESH = 5
 local ANCHORS = { TOPLEFT = true, LEFT = true, BOTTOMLEFT = true, TOP = true, CENTER = true, BOTTOM = true, TOPRIGHT = true, RIGHT = true,
@@ -42,10 +49,11 @@ end
 
 local win
 local all = false                         -- false: this session, true: everything counted
-local metric = "time"                     -- or a kind of gathering
+local metric = "time"                     -- or "flights", "both" (time and flights) or a kind of gathering
 local continent                           -- the shown map id
 local chosen                              -- the one picked from the list, or nil: the window decides
-local tiles, glows, dots = {}, {}, {}
+local tiles, glows, dots, lines = {}, {}, {}, {}
+local linesOf                             -- what the lines show, nil: nothing
 local view = { zones = {}, dots = {} }    -- what is drawn, for the mouse
 local hovered
 local art_of = {}                         -- [map id] = picture or false, asked once per start
@@ -125,7 +133,7 @@ end
 function Map.Data()
     local t = Details.Table(all)
     local out = { zones = {}, kinds = t and t.kinds or {}, top = 0 }
-    local known = metric == "time"
+    local known = metric == "time" or metric == "flights" or metric == "both"
     for _, kind in ipairs(out.kinds) do known = known or kind.key == metric end
     if not known then metric = "time" end
     for _, row in ipairs(t and t.rows or {}) do
@@ -140,8 +148,8 @@ function Map.Data()
 end
 
 function Map.Value(row)
-    if not row then return 0 end
-    if metric == "time" then return Finite(row.seconds) and row.seconds or 0 end
+    if not row or metric == "flights" then return 0 end
+    if metric == "time" or metric == "both" then return Finite(row.seconds) and row.seconds or 0 end
     return row.pieces[metric] or 0
 end
 
@@ -250,11 +258,89 @@ local function Zones(data, width, height, light)
     HideFrom(dots, dotted + 1)
 end
 
+local function Choices(kinds)             -- what can be shown: { { key, label } }
+    local out = { { key = "time", label = Tr("Zeit", "Time") }, { key = "flights", label = Tr("Fluege", "Flights") },
+                  { key = "both", label = Tr("Zeit + Fluege", "Time + flights") } }
+    for _, kind in ipairs(kinds) do out[#out + 1] = kind end
+    return out
+end
+
 local function Label(kinds)
-    for _, kind in ipairs(kinds) do
-        if kind.key == metric then return kind.label end
+    for _, choice in ipairs(Choices(kinds)) do
+        if choice.key == metric then return choice.label end
     end
-    return Tr("Zeit", "Time")
+end
+
+local function Foot(flown)                -- the line under the map; flown: a route is drawn
+    local text = Tr("Gelb wenig, rot viel.", "Yellow little, red much.")
+    if metric == "flights" or metric == "both" then
+        local routes = flown and Tr("Linien: Fluege, dicker = oefter.", "Lines: flights, thicker = more often.")
+            or Tr("Noch keine Fluege auf diesem Kontinent.", "No flights on this continent yet.")
+        text = metric == "both" and text .. " " .. routes or routes
+    end
+    return text .. Tr(" Karte (c) Blizzard Entertainment.", " Map (c) Blizzard Entertainment.")
+end
+
+-- ---------------------------------------------------------------------------------------------------- the flights
+
+function Map.Flights()                    -- { [route] = { count, map, path } } of what is shown
+    local sessions = ns.Sessions
+    if type(sessions) ~= "table" or not (Have(sessions.Current) and Have(sessions.Flown)) then return {} end
+    local s = sessions.Current()
+    return s and sessions.Flown(s.key, s.start, all) or {}
+end
+
+local function Line(i, x1, y1, x2, y2, thickness)
+    local line = lines[i] or win.canvas:CreateLine(nil, "OVERLAY")
+    lines[i] = line
+    line:SetColorTexture(LINE_COLOR[1], LINE_COLOR[2], LINE_COLOR[3], LINE_COLOR[4])
+    line:SetThickness(thickness)
+    line:SetStartPoint("TOPLEFT", win.canvas, x1, -y1)
+    line:SetEndPoint("TOPLEFT", win.canvas, x2, -y2)
+    line:Show()
+end
+
+local function NoLines()
+    HideFrom(lines, 1)
+    linesOf = nil
+end
+
+-- The routes on the shown continent as lines, the more often flown the thicker; true when there is one. Drawn again only after a change.
+local function Lines(width, height)
+    if not Have(win.canvas.CreateLine) then return false end
+    local routes, seen = {}, { continent .. ":" .. width .. ":" .. height }
+    for id, route in pairs(Map.Flights()) do
+        if route.map == continent then
+            routes[#routes + 1] = route
+            seen[#seen + 1] = id .. "=" .. route.count .. "=" .. route.path
+        end
+    end
+    table.sort(seen)
+    local state = table.concat(seen, "|")
+    if state == linesOf then return #routes > 0 end
+    linesOf = nil                         -- an error in between: draw everything the next time
+    local n = 0
+    for _, route in ipairs(routes) do
+        local thickness = math.min(LINE_THICK, LINE_THIN + (route.count - 1) * LINE_STEP)
+        local fromX, fromY, lastX, lastY
+        for x, y in route.path:gmatch("(%d+),(%d+)") do
+            lastX, lastY = tonumber(x) / 10000 * width, tonumber(y) / 10000 * height
+            if not fromX then
+                fromX, fromY = lastX, lastY
+            elseif (lastX - fromX) ^ 2 + (lastY - fromY) ^ 2 >= LINE_MIN ^ 2 then
+                n = n + 1
+                Line(n, fromX, fromY, lastX, lastY, thickness)
+                fromX, fromY = lastX, lastY
+            end
+        end
+        if fromX and (fromX ~= lastX or fromY ~= lastY) then
+            n = n + 1
+            Line(n, fromX, fromY, lastX, lastY, thickness)
+        end
+    end
+    HideFrom(lines, n + 1)
+    linesOf = state
+    return #routes > 0
 end
 
 -- The continent of the list to show: the chosen one, else that of the most time, else where the character stands, else the first.
@@ -290,10 +376,13 @@ local function Render()
     win:SetHeight(TOP + height + BOTTOM)
     win.canvas:SetWidth(width)
     win.canvas:SetHeight(height)
+    local flown = false
     if art then
         Ground(art, light and 1 or DARK_SHADE, scale)
         Zones(data, width, height, light)
+        if metric == "flights" or metric == "both" then flown = Lines(width, height) else NoLines() end
     else
+        NoLines()
         HideFrom(tiles, 1)
         HideFrom(glows, 1)
         HideFrom(dots, 1)
@@ -302,9 +391,8 @@ local function Render()
     win.continentButton:SetText(name or "-")
     win.metricButton:SetText(Label(data.kinds))
     win.lookButton:SetText(light and Tr("Hell", "Light") or Tr("Dunkel", "Dark"))
-    Try(win.sessionButton, all and "Enable" or "Disable")            -- the button of what is shown is greyed
-    Try(win.totalButton, all and "Disable" or "Enable")
-    win.foot:SetText(art and Tr("Gelb wenig, rot viel. Karte (c) Blizzard Entertainment.", "Yellow little, red much. Map (c) Blizzard Entertainment.")
+    win.viewButton:SetText(all and Tr("Gesamt", "Total") or Tr("Sitzung", "Session"))
+    win.foot:SetText(art and Foot(flown)
                      or Tr("Noch keine Kartendaten erfasst.", "No map data recorded yet."))
 end
 
@@ -335,7 +423,7 @@ end
 local function Hover()
     if type(GameTooltip) ~= "table" then return end
     local ok, zone, name = false, nil, nil
-    if win.canvas:IsMouseOver() and continent and not win.list:IsShown() then ok, zone, name = pcall(Under) end
+    if win.canvas:IsMouseOver() and continent and not win.list:IsShown() and not win.choices:IsShown() then ok, zone, name = pcall(Under) end
     if not ok or not zone then
         if hovered then hovered = nil; GameTooltip:Hide() end
         return
@@ -344,13 +432,14 @@ local function Hover()
     local value = Map.Value(row)
     local figure = "-"
     if value > 0 then
-        figure = metric == "time" and row.time or (win.metricButton:GetText() or metric) .. " " .. string.format("%.0f", value)
+        figure = (metric == "time" or metric == "both") and row.time or (win.metricButton:GetText() or metric) .. " " .. string.format("%.0f", value)
     end
+    if metric == "flights" then figure = "" end
     if hovered == zone .. figure then return end
     hovered = zone .. figure
     GameTooltip:SetOwner(win.canvas, "ANCHOR_CURSOR")
     GameTooltip:AddLine(row and row.name or name or zone, 1, 1, 1)
-    GameTooltip:AddLine(figure, 0.7, 0.7, 0.7)
+    if figure ~= "" then GameTooltip:AddLine(figure, 0.7, 0.7, 0.7) end
     GameTooltip:Show()
 end
 
@@ -388,17 +477,17 @@ end
 
 local function CloseList()
     if win and win.list then win.list:Hide() end
+    if win and win.choices then win.choices:Hide() end
 end
 
-local function Entry(i)
-    local list = win.list
+local function Entry(list, i, width, onClick)
     if not list.entries[i] then
         local b = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
-        b:SetWidth(LIST_W)
+        b:SetWidth(width)
         b:SetHeight(ROW_H)
-        b:SetPoint("TOPLEFT", list, "TOPLEFT", 6 + math.floor((i - 1) / LIST_ROWS) * LIST_W, -6 - ((i - 1) % LIST_ROWS) * ROW_H)
+        b:SetPoint("TOPLEFT", list, "TOPLEFT", 6 + math.floor((i - 1) / LIST_ROWS) * width, -6 - ((i - 1) % LIST_ROWS) * ROW_H)
         b:SetScript("OnClick", function(self)
-            chosen = self.map
+            onClick(self)
             CloseList()
             SafeRender()
         end)
@@ -408,11 +497,13 @@ local function Entry(i)
 end
 
 local function ToggleList()
-    if win.list:IsShown() then CloseList() return end
+    local open = win.list:IsShown()
+    CloseList()                               -- only one list at a time
+    if open then return end
     local ok, err = pcall(function()
         local list = Map.Continents(Map.Data())
         for i, one in ipairs(list) do
-            local b = Entry(i)
+            local b = Entry(win.list, i, LIST_W, function(self) chosen = self.map end)
             b.map = one.id
             b:SetText((one.seconds > 0 and "* " or "") .. one.name)
             b:Show()
@@ -425,18 +516,28 @@ local function ToggleList()
     if not ok then Say(Tr("Karte: keine Liste: ", "Map: no list: ") .. tostring(err)) end
 end
 
-local function NextMetric()
-    local kinds = Map.Data().kinds
-    local choices = { "time" }
-    for _, kind in ipairs(kinds) do choices[#choices + 1] = kind.key end
-    for i, key in ipairs(choices) do
-        if key == metric then metric = choices[i % #choices + 1]; break end
-    end
-    SafeRender()
+local function ToggleChoices()
+    local open = win.choices:IsShown()
+    CloseList()
+    if open then return end
+    local ok, err = pcall(function()
+        local choices = Choices(Map.Data().kinds)
+        for i, one in ipairs(choices) do
+            local b = Entry(win.choices, i, CHOICE_W, function(self) metric = self.metric end)
+            b.metric = one.key
+            b:SetText(one.label)
+            b:Show()
+        end
+        for i = #choices + 1, #win.choices.entries do win.choices.entries[i]:Hide() end
+        win.choices:SetWidth(12 + CHOICE_W)
+        win.choices:SetHeight(12 + #choices * ROW_H)
+        win.choices:Show()
+    end)
+    if not ok then Say(Tr("Karte: keine Liste: ", "Map: no list: ") .. tostring(err)) end
 end
 
-local function Show(total)
-    all = total
+local function SwitchView()               -- this session or everything counted
+    all = not all
     SafeRender()
 end
 
@@ -457,6 +558,19 @@ local function Button(text, x, width, onClick)
     b:SetText(text)
     b:SetScript("OnClick", onClick)
     return b
+end
+
+local function List(x)                    -- an empty closed list under a button at x
+    local list = CreateFrame("Frame", nil, win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    list.entries = {}
+    list:SetPoint("TOPLEFT", win, "TOPLEFT", x, -50)
+    Try(list, "SetFrameStrata", "DIALOG")            -- above the map
+    Try(list, "EnableMouse", true)
+    Try(list, "SetBackdrop", { bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                               edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    Try(list, "SetBackdropColor", 0, 0, 0, 1)
+    list:Hide()
+    return list
 end
 
 local function Build()
@@ -484,22 +598,13 @@ local function Build()
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
     f.close:SetScript("OnClick", function() Map.Close() end)
     f.continentButton = Button("-", 10, 190, ToggleList)
-    f.sessionButton = Button(Tr("Sitzung", "Session"), 204, 80, function() Show(false) end)
-    f.totalButton = Button(Tr("Gesamt", "Total"), 288, 80, function() Show(true) end)
-    f.metricButton = Button(Tr("Zeit", "Time"), 372, 110, NextMetric)
-    f.lookButton = Button(Tr("Dunkel", "Dark"), 486, 80, SwitchLook)
+    f.viewButton = Button(Tr("Sitzung", "Session"), 204, 80, SwitchView)
+    f.metricButton = Button(Tr("Zeit", "Time"), CHOICE_X, CHOICE_W, ToggleChoices)
+    f.lookButton = Button(Tr("Dunkel", "Dark"), CHOICE_X + CHOICE_W + 4, 80, SwitchLook)
     f.canvas = CreateFrame("Frame", nil, f)
     f.canvas:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -TOP)
     Try(f.canvas, "SetClipsChildren", true)
-    f.list = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f.list.entries = {}
-    f.list:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -50)
-    Try(f.list, "SetFrameStrata", "DIALOG")          -- above the map
-    Try(f.list, "EnableMouse", true)
-    Try(f.list, "SetBackdrop", { bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                                 edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    Try(f.list, "SetBackdropColor", 0, 0, 0, 1)
-    f.list:Hide()
+    f.list, f.choices = List(10), List(CHOICE_X)
     f.foot = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     f.foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 8)
     f:SetScript("OnUpdate", function() pcall(Hover) end)

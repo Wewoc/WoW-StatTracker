@@ -439,3 +439,21 @@ def test_demo_has_invented_zones_for_the_zone_pictures(tmp_path, lang):
     assert {int(place["map"]) for place in zones["places"].values()} == set(make_demo.DEMO_MAPS)
     assert (folder / "shot-zones.html").is_file() and (folder / "shot-map.html").is_file()
     assert "images" not in zones                                      # without a game no file of the game is read
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_demo_has_invented_flights_and_the_map_picture_shows_them(tmp_path, lang):
+    folder = make_demo.make(tmp_path, lang)
+    flights = _data(folder)["zones"]["flights"]
+    counts = {}
+    for routes in flights["chars"].values():
+        for route, count in routes.items():
+            counts[route] = counts.get(route, 0) + count
+    assert set(counts) == {make_demo._route(flight) for flight in make_demo.DEMO_FLIGHTS} and len(set(counts.values())) > 2       # lines of different width
+    for route, entry in flights["routes"].items():
+        path = entry["path"].split(";")
+        assert route == f"{entry['map']}:{path[0]}:{path[-1]}" and len(path) > 10
+        assert all(0 <= int(number) <= 10000 for spot in path for number in spot.split(","))
+    shot = (folder / "shot-map.html").read_text(encoding="utf-8")
+    assert 'id="mapm_both" checked>' in shot and 'id="mapm_time" checked' not in shot and shot.count('class="way"') == len(counts)
+    assert 'id="mapm_time" checked>' in (folder / "stats.html").read_text(encoding="utf-8")                                    # the real page is not touched

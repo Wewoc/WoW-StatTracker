@@ -38,6 +38,18 @@ function CreateFrame(...)
         self.textures[#self.textures + 1] = t
         return t
     end
+    function f:CreateLine(name, layer)
+        local l = { layer = layer }
+        function l:SetColorTexture(r, g, b, a) self.color = { r, g, b, a }; DRAWN = (DRAWN or 0) + 1 end
+        function l:SetThickness(v) self.thickness = v end
+        function l:SetStartPoint(p, rel, x, y) self.from = { x, -y } end
+        function l:SetEndPoint(p, rel, x, y) self.to = { x, -y } end
+        function l:Show() self.shown = true end
+        function l:Hide() self.shown = false end
+        self.lines = self.lines or {}
+        self.lines[#self.lines + 1] = l
+        return l
+    end
     function f:IsMouseOver() return MOUSE ~= nil end
     function f:GetLeft() return 0 end
     function f:GetTop() return 1000 end
@@ -70,7 +82,7 @@ def boot(extra=SAVED, total=True):
     wait(lua, 10)
     lua.execute("NS.Map.Open()")
     if total:
-        click(lua, "totalButton")
+        click(lua, "viewButton")
         if "[1414]" in extra:
             choose(lua, "* Kalimdor")                          # the window starts on the continent with the most time
     return lua
@@ -87,6 +99,17 @@ def entries(lua):
 def choose(lua, name):
     click(lua, "continentButton")
     lua.execute(f"for _, b in ipairs(NS.Map.window.list.entries) do if b.shown and b.text == '{name}' then b.scripts.OnClick(b) end end")
+
+
+def choices(lua):
+    return [b.text for b in lua.eval("NS.Map.window.choices.entries").values() if b.shown]
+
+
+def show(lua, name):
+    """Picks what the map shows from the list of the button."""
+    click(lua, "metricButton")
+    assert name in choices(lua)
+    lua.execute(f"for _, b in ipairs(NS.Map.window.choices.entries) do if b.shown and b.text == '{name}' then b.scripts.OnClick(b) end end")
 
 
 def drawn(lua, layer):
@@ -153,21 +176,24 @@ def test_the_position_is_kept_with_the_look():
     assert (s.point, s.rel, s.x, s.y, s.light) == ("TOPLEFT", "TOPLEFT", 40, -50, True)
 
 
-def test_the_choice_goes_through_the_time_and_what_was_gathered():
+def test_the_list_offers_the_time_the_flights_both_and_what_was_gathered():
     lua = boot()
     button = lambda: lua.eval("NS.Map.window.metricButton.text")
     assert button() == "Time"
-    click(lua, "metricButton")
+    show(lua, "Ore")
+    assert choices(lua) == ["Time", "Flights", "Time + flights", "Ore"] and lua.eval("NS.Map.window.choices:IsShown()") is False
     assert button() == "Ore" and files(lua) == [42] and drawn(lua, "OVERLAY") == []
     assert rgb(drawn(lua, "ARTWORK")[0]) == (0.78, 0.08, 0.08)          # the most ore: red
-    click(lua, "metricButton")
-    assert button() == "Time"
+    show(lua, "Time")
+    assert button() == "Time" and files(lua) == [42]
 
 
 def test_session_shows_only_this_session_and_leaves_a_gone_choice():
     lua = boot()
-    click(lua, "metricButton")
-    click(lua, "sessionButton")
+    show(lua, "Ore")
+    assert lua.eval("NS.Map.window.viewButton.text") == "Total"
+    click(lua, "viewButton")
+    assert lua.eval("NS.Map.window.viewButton.text") == "Session"
     assert lua.eval("NS.Map.window.metricButton.text") == "Time" and files(lua) == [] and drawn(lua, "OVERLAY") == []
 
 
@@ -181,7 +207,7 @@ def test_the_mouse_names_the_zone_under_it_and_its_figure():
     assert hover(lua, 100, 100) == ("Stonetalon", "15m", True)
     assert hover(lua, 351, 106)[:2] == ("Thunder Bluff", "1m")              # the dot lies over the sea
     assert hover(lua, 600, 300)[:2] == ("Sea", "-")
-    click(lua, "metricButton")
+    show(lua, "Ore")
     assert hover(lua, 100, 100)[:2] == ("Stonetalon", "Ore 4")
     lua.execute("MOUSE = nil; local w = NS.Map.window; w.scripts.OnUpdate(w)")
     assert lua.eval("TIP.shown") is False
@@ -235,8 +261,8 @@ def test_a_choice_that_the_session_does_not_have_falls_back_to_the_time():
     lua = boot()
     lua.execute("StatTrackerSessions.zonePlaces.m1440 = { map = 1414, rect = { 0, 1, 0, 1 }, "
                 "area = { file = 45, texX = 1, texY = 1, left = 0, top = 0, width = 1, height = 1 } }")
-    click(lua, "metricButton")                                     # ore
-    click(lua, "sessionButton")                                    # this session: time in Ashenvale, no ore
+    show(lua, "Ore")
+    click(lua, "viewButton")                                    # this session: time in Ashenvale, no ore
     assert lua.eval("NS.Map.window.metricButton.text") == "Time" and files(lua) == [45]
 
 
@@ -279,7 +305,7 @@ def test_a_continent_never_visited_is_asked_from_the_game_and_fitted_into_the_sa
 def test_without_a_choice_the_continent_with_the_most_time_is_shown():
     lua = boot(SAVED, total=False)
     lua.execute("NS.Map.window.list:Hide()")
-    lua.execute("local b = NS.Map.window.totalButton; b.scripts.OnClick(b)")
+    lua.execute("local b = NS.Map.window.viewButton; b.scripts.OnClick(b)")
     choose(lua, "* Kalimdor")
     assert lua.eval("NS.Map.window.continentButton.text") == "Kalimdor"
 
@@ -333,9 +359,9 @@ def test_where_the_character_stands_is_found_by_name_when_its_map_was_left_out()
 
 def test_the_start_follows_the_view_until_a_continent_is_chosen():
     lua = boot(SAVED + GAME, total=False)
-    click(lua, "totalButton")
+    click(lua, "viewButton")
     assert shown_name(lua) == "Eastern"                        # the most time
     choose(lua, "Northrend")
-    click(lua, "sessionButton")
-    click(lua, "totalButton")
+    click(lua, "viewButton")
+    click(lua, "viewButton")
     assert shown_name(lua) == "Northrend"

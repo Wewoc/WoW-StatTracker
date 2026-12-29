@@ -7,12 +7,13 @@
 # on request (delete_chars) and says what the import found (import_notes). key_aliases, folded_keys and fold_chars
 # bring the scans of an old character key ("Name-Realm") together with the key without a realm ("Name-") that the client
 # writes since it names no realm (WoW Forever). read_session and import_sessions store the play sessions of the addon variable
-# StatTrackerSessions (schema 5; the zones of a session since schema 6, the map data since schema 7): unlike a scan a session is updated in place while it grows. DATA_VERSION and check_data_version
+# StatTrackerSessions (schema 5; the zones of a session since schema 6, the map data since schema 7, the flights since schema 9): unlike a scan a session is updated in place while it grows. DATA_VERSION and check_data_version
 # are the contract with the addon (SESSIONS_VERSION is the one of the sessions variable). Needs db_schema, stat_values and i18n.
 # Moved out of stat_parser.py; the rules are unchanged.
 
 import json
 import math
+import re
 import sqlite3
 import sys
 from datetime import datetime
@@ -408,7 +409,8 @@ SESSION_COLUMNS = ("stopped_at", "sampled_at", "afk_seconds", "played_total", "p
 SESSION_DETAILS = {"session_stats": ("stat_id", "start_value", "stop_value"),
                    "session_zones": ("zone", "seconds", "afk_seconds"),
                    "session_gather": ("zone", "kind", "nodes"),
-                   "session_gather_items": ("zone", "kind", "item_id", "count")}
+                   "session_gather_items": ("zone", "kind", "item_id", "count"),
+                   "session_flights": ("route", "count")}
 
 
 class SessionsResult(NamedTuple):
@@ -485,6 +487,17 @@ def _read_zones(zones):
     return sorted(times), sorted(gather), sorted(items), parts
 
 
+def _read_flights(flights):
+    """(rows, parts) of record.flights: (route, count) sorted, and the number of unusable entries. A count is at least 1."""
+    if flights is None:
+        return [], 0
+    if not isinstance(flights, dict):
+        return [], 1
+    rows = [(route, _session_int(count, low=1)) for route, count in flights.items() if isinstance(route, str) and route]
+    rows = sorted(row for row in rows if row[1] is not None)
+    return rows, len(flights) - len(rows)
+
+
 def read_session(record):
     """(session, parts): one record of StatTrackerSessions.sessions as checked values and the number of its unusable fields, or (None, 0) when it is not a
     session at all (not a table, no key, no whole-number start or stop, or a stop before the start). A value the addon did not know is missing and stays
@@ -528,12 +541,13 @@ def read_session(record):
         found.append((stat_id, *values))
     found.sort()
     zones, gather, items, bad = _read_zones(record.get("zones"))
-    parts += bad
+    flights, unusable = _read_flights(record.get("flights"))
+    parts += bad + unusable
     return {"key": key, "started_at": start, "stopped_at": stop, "sampled_at": take(record.get("sampled"), _session_int),
             "afk_seconds": take(record.get("afk"), _session_real), "played_total": take(record.get("playedTotal"), _session_real),
             "played_estimate": None if not isinstance(estimate, bool) else int(estimate),
             "money_start": amounts["start"], "money_stop": amounts["stop"], "money_gained": amounts["gained"],
-            "money_spent": amounts["spent"], "stats": found, "zones": zones, "gather": gather, "gather_items": items}, parts
+            "money_spent": amounts["spent"], "stats": found, "zones": zones, "gather": gather, "gather_items": items, "flights": flights}, parts
 
 
 def _put_session_details(conn, session_id, session):
@@ -597,6 +611,7 @@ def _store_names(conn, variable):
 
 MAP_SIDE = 8192                  # a continent picture is at most this wide and high
 TILE_SIDE = 1024
+ROUTE_POINTS = 2000              # the addon stops a flight long before
 
 
 def _map_row(value):
@@ -638,13 +653,26 @@ def _area_row(value):
     return (file_id, *numbers) if 0 < tex_x <= 1 and 0 < tex_y <= 1 and width > 0 and height > 0 else None
 
 
+def _route_row(value):
+    """(map id, path) of an entry of `flightRoutes`, or None: at least two points "x,y", each number from 0 to 10000."""
+    if not isinstance(value, dict):
+        return None
+    map_id, path = _id(value.get("map")), value.get("path")
+    if map_id is None or not isinstance(path, str) or not re.fullmatch(r"[0-9]{1,5},[0-9]{1,5}(;[0-9]{1,5},[0-9]{1,5})+", path):
+        return None
+    numbers = [int(number) for number in re.findall("[0-9]+", path)]
+    return (map_id, path) if len(numbers) <= 2 * ROUTE_POINTS and max(numbers) <= 10000 else None
+
+
 def _store_maps(conn, variable):
-    """Keeps the continent pictures and the places of the zones of the file (the newest one wins). Returns the number of unusable entries."""
+    """Keeps the continent pictures, the places of the zones and the ways of the flight routes of the file (the newest one wins). Returns the number of unusable entries."""
     parts = 0
     for field, table, columns, key_of, row_of in (
             ("maps", "map_defs", ("map_id", "name", "width", "height", "tile_width", "tile_height", "tiles"), _id, _map_row),
             ("zonePlaces", "zone_places", ("zone", "map_id", "min_x", "max_x", "min_y", "max_y"),
-             lambda key: key if isinstance(key, str) and key else None, _place_row)):
+             lambda key: key if isinstance(key, str) and key else None, _place_row),
+            ("flightRoutes", "flight_routes", ("route", "map_id", "path"),
+             lambda key: key if isinstance(key, str) and key else None, _route_row)):
         entries = variable.get(field)
         if entries is None:
             continue

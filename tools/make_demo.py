@@ -17,7 +17,7 @@ locks the controls of a page without the program is left out of these copies (th
   shot-groups.html   the Groups block opened: by faction, two more statistics added
   shot-sessions.html the Sessions block and the block "When I play" (the two heatmaps) opened
   shot-zones.html    the Zones block opened (invented time in zones and invented gathering)
-  shot-map.html      the Map block opened; with --maps-from-game WOW_FOLDER it shows the game's continents, else circles on an empty ground
+  shot-map.html      the Map block opened with the time and the invented flight routes; with --maps-from-game WOW_FOLDER it shows the game's continents, else circles on an empty ground
   shot-recent.html   the block "Added lately" opened (only with --snapshots: it compares two scans)
 The pictures of the program window (Settings and Top 5 tab) are made from this output by tools/make_window_shots.py.
 
@@ -443,6 +443,42 @@ DEMO_ITEMS = {"herb": ((2447, "Peacebloom", "Friedensblume"), (765, "Silverleaf"
               "skin": ((2318, "Light Leather", "Leichtes Leder"), (4234, "Heavy Leather", "Schweres Leder")),
               "fish": ((6303, "Raw Slitherskin Mackerel", "Rohe Glitschmakrele"), (6358, "Oily Blackmouth", "Öliges Schwarzmaul"))}
 
+# Invented flight routes: (map id, the places the way passes, in 1/10000 of the continent as the addon writes them). The way is rounded between them.
+DEMO_FLIGHTS = ((1414, ((5830, 4480), (5780, 4800), (5560, 5080), (5330, 5250), (5150, 5600))),
+                (1414, ((5150, 5600), (5230, 6100), (5080, 6600), (5180, 7100), (5420, 7600), (5480, 8300))),
+                (1414, ((5830, 4480), (5650, 4250), (5350, 4180), (5150, 4330), (4950, 4150))),
+                (1414, ((5830, 4480), (5900, 4150), (6080, 3950), (6300, 3700))),
+                (1415, ((4450, 2250), (4700, 2600), (5000, 2700), (5250, 3050), (5550, 3200))),
+                (1415, ((5550, 3200), (5400, 4000), (5560, 4900), (5350, 5900), (5420, 6900), (5050, 7900), (4750, 8700))))
+FLIGHT_WEIGHTS = (9, 5, 2, 1, 6, 1)          # how often each is flown, so the lines differ in width
+
+
+def _way(places, steps=5):
+    """The path text "x,y;x,y;..." of a route: a smooth curve through its places (Catmull-Rom), `steps` points from one to the next."""
+    ends = (places[0], *places, places[-1])
+    points = []
+    for a, b, c, d in zip(ends, ends[1:], ends[2:], ends[3:]):
+        for s in range(steps):
+            u = s / steps
+            points.append(tuple(round((2 * b[i] + (c[i] - a[i]) * u + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * u * u
+                                       + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * u ** 3) / 2) for i in (0, 1)))
+    return ";".join(f"{x},{y}" for x, y in (*points, places[-1]))
+
+
+def _route(flight):
+    """The key of a route as the addon makes it: the continent, the start and the end."""
+    map_id, places = flight
+    return "{}:{},{}:{},{}".format(map_id, *places[0], *places[-1])
+
+
+def _flights_of(n, r):
+    """The invented `flights` of one session: {route: count}, empty for some. A generator of its own, as in _zones_of."""
+    rng = random.Random(f"flights:{n}:{r['start']}")
+    flights = {}
+    for flight in rng.choices(DEMO_FLIGHTS, FLIGHT_WEIGHTS, k=rng.choice((0, 0, 0, 1))):
+        flights[_route(flight)] = flights.get(_route(flight), 0) + 1
+    return flights
+
 
 def _zones_of(n, r):
     """The invented `zones` of one session: its time divided among one to three zones, and what was gathered there. A generator of its own,
@@ -477,7 +513,7 @@ def _zones_of(n, r):
 
 
 def _zone_variables(records, i):
-    """zoneNames, itemNames, zonePlaces and maps of the addon for the zones of `records`, in language i."""
+    """zoneNames, itemNames, zonePlaces, maps and flightRoutes of the addon for `records`, in language i."""
     used = sorted({z for r in records for z in r["zones"]})
     items = sorted((item, names[i]) for kind in DEMO_ITEMS.values() for item, *names in kind)
     places = {}
@@ -489,7 +525,8 @@ def _zone_variables(records, i):
                                     "width": round(rect[1] - rect[0], 4), "height": round(rect[3] - rect[2], 4)}
     maps = {map_id: {"name": names[i], "width": 1002, "height": 668, "tileWidth": 256, "tileHeight": 256, "tiles": list(tiles)}
             for map_id, (names, tiles) in DEMO_MAPS.items()}
-    tables = (("zoneNames", {z: DEMO_ZONES[z][i] for z in used}), ("itemNames", dict(items)), ("zonePlaces", places), ("maps", maps))
+    tables = (("zoneNames", {z: DEMO_ZONES[z][i] for z in used}), ("itemNames", dict(items)), ("zonePlaces", places), ("maps", maps),
+              ("flightRoutes", {_route(f): {"map": f[0], "path": _way(f[1])} for f in DEMO_FLIGHTS}))
     out = []
     for name, table in tables:
         out.append(f'\t["{name}"] = {{')
@@ -529,7 +566,7 @@ def _session_lines(k, snapshots, i):
     records = []
     for n, c in enumerate(CHARS):
         until = datetime.strptime(_scan_values(c, k, snapshots)[0], "%Y-%m-%d %H:%M:%S").timestamp()
-        records += [dict(r, zones=_zones_of(n, r)) for r in _sessions(n, c) if r["stop"] <= until]
+        records += [dict(r, zones=_zones_of(n, r), flights=_flights_of(n, r)) for r in _sessions(n, c) if r["stop"] <= until]
     records.sort(key=lambda r: (r["start"], r["key"]))
     return ["StatTrackerSessions = {", '\t["version"] = 1,', '\t["sessions"] = {',
             *(f"\t\t{_lua_value(r)}," for r in records), "\t},", *_zone_variables(records, i), "}"]
@@ -607,7 +644,8 @@ def shot_variants(html, scratch):
              "shot-sessions.html": sessions}
     if payload.get("zones"):
         shots["shot-zones.html"] = _opened(stats, '<details class="rates" id="zones">')
-        shots["shot-map.html"] = _opened(stats, '<details class="rates" id="map">')
+        flown = stats.replace('id="mapm_time" checked>', 'id="mapm_time">').replace('id="mapm_both">', 'id="mapm_both" checked>')
+        shots["shot-map.html"] = _opened(flown, '<details class="rates" id="map">')
     if payload.get("recent"):                                  # only with two scans (--snapshots)
         shots["shot-recent.html"] = _opened(stats, '<details class="rates" id="recent">')
     return shots

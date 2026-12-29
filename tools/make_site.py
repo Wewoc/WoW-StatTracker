@@ -102,9 +102,9 @@ IN_GAME = (
       "entzauberte Materialien. Der Knopf <em>Details</em> listet es für diese Sitzung oder insgesamt.")),
     (("Map of where you were", "Karte, wo du warst"),
      ("The button <em>Map</em> opens the continents in grey with your zones lit up from yellow (little) to red (much), by time or by what "
-      "you gathered.",
+      "you gathered, and your flight routes as lines.",
       "Der Knopf <em>Karte</em> öffnet die Kontinente in Grau, deine Zonen leuchten von Gelb (wenig) bis Rot (viel), nach Zeit oder nach "
-      "dem Gesammelten.")),
+      "dem Gesammelten, dazu deine Flugrouten als Linien.")),
 )
 
 ON_PC = (
@@ -113,9 +113,10 @@ ON_PC = (
       "Alle deine Charaktere nebeneinander: suchen, nach Kategorie filtern, nur Unterschiede zeigen, sortieren und den besten Wert jeder "
       "Zeile sehen.")),
     (("Zones and heat map", "Zonen und Heatmap-Karte"),
-     ("A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red.",
+     ("A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red and your "
+      "flight routes.",
       "Eine Tabelle mit Zeit und Gesammeltem je Zone und eine Karte der Kontinente, auf der die besuchten Zonen von Gelb bis Rot "
-      "eingefärbt sind.")),
+      "eingefärbt sind, mit deinen Flugrouten.")),
     (("Gold, kills and deaths per hour", "Gold, Kills und Tode pro Stunde"),
      ("Rates per hour played for each character and as a total, and what was added since an earlier scan. If a number cannot be worked "
       "out, the page says why.",
@@ -129,8 +130,8 @@ ON_PC = (
       "before.",
       "Eine Seite je Charakter: Statistiken, Itemlevel und Kontostand im Verlauf und die Ausrüstung jedes Scans, verglichen mit dem davor.")),
     (("Top 5, groups and Excel", "Top 5, Gruppen und Excel"),
-     ("Five tiles of your choice, groups by class, race, faction or realm, and an Excel export.",
-      "Fünf Kacheln deiner Wahl, Gruppen nach Klasse, Rasse, Fraktion oder Realm und ein Excel-Export.")),
+     ("Five tiles of your choice, groups by class, race, faction or realm, the played time by class as a heatmap, and an Excel export.",
+      "Fünf Kacheln deiner Wahl, Gruppen nach Klasse, Rasse, Fraktion oder Realm, die Spielzeit nach Klasse als Heatmap und ein Excel-Export.")),
     (("Your data stays with you", "Deine Daten bleiben bei dir"),
      ("Every scan is kept in a local database. No account, no cloud. Characters can be left out or deleted.",
       "Jeder Scan bleibt in einer lokalen Datenbank. Kein Konto, keine Cloud. Charaktere lassen sich weglassen oder löschen.")),
@@ -149,27 +150,27 @@ GAME_SHOTS = (
       "Detailfenster des Addons: Zeit, AFK-Zeit, Kräuter, Erz, Leder und Fisch je Zone"),
      ("The details of all zones." + ILLUSTRATION[0], "Die Details aller Zonen." + ILLUSTRATION[1])),
     ("addonmap", "map", 1554, 1172,
-     ("Map window of the addon: a grey WoW continent with the visited zones lit from orange to red",
-      "Kartenfenster des Addons: ein grauer WoW-Kontinent, die besuchten Zonen leuchten von Orange bis Rot"),
+     ("Map window of the addon: a grey WoW continent with the visited zones lit from orange to red and flight routes as blue lines",
+      "Kartenfenster des Addons: ein grauer WoW-Kontinent, die besuchten Zonen leuchten von Orange bis Rot, Flugrouten als blaue Linien"),
      ("The map in game, in its dark look." + ILLUSTRATION[0] + " Map © Blizzard Entertainment.",
       "Die Karte im Spiel in der dunklen Darstellung." + ILLUSTRATION[1] + " Karte © Blizzard Entertainment.")),
 )
 PC_SHOTS = (
     ("map", "", 1872, 820,
-     ("Heat map of World of Warcraft zones: two continents, the visited zones colored from yellow to red by time",
-      "Heatmap-Karte der World-of-Warcraft-Zonen: zwei Kontinente, die besuchten Zonen nach Zeit von Gelb bis Rot eingefärbt"),
-     ("Where you were and for how long, or where you gathered how much. Map © Blizzard Entertainment.",
-      "Wo du warst und wie lange, oder wo du wie viel gesammelt hast. Karte © Blizzard Entertainment.")),
-    ("zones", "", 1920, 1140,
+     ("Heat map of World of Warcraft zones: two continents, the visited zones colored from yellow to red by time, with flight routes",
+      "Heatmap-Karte der World-of-Warcraft-Zonen: zwei Kontinente, die besuchten Zonen nach Zeit von Gelb bis Rot eingefärbt, mit Flugrouten"),
+     ("Where you were and for how long, which routes you flew, or where you gathered how much. Map © Blizzard Entertainment.",
+      "Wo du warst und wie lange, welche Routen du geflogen bist, oder wo du wie viel gesammelt hast. Karte © Blizzard Entertainment.")),
+    ("zones", "", 1872, 760,
      ("Table of zones with time, AFK time and gathered herbs, ore, leather and fish",
       "Zonentabelle mit Zeit, AFK-Zeit und gesammelten Kräutern, Erzen, Leder und Fischen"),
      ("Time and gathering per zone.", "Zeit und Gesammeltes je Zone.")),
-    ("compare", "", 1920, 1140,
+    ("compare", "", 1920, 1390,
      ("The stats page with one character deselected and the table sorted by a character",
       "Die Statistik-Seite mit einem abgewählten Charakter und nach einem Charakter sortierter Tabelle"),
      ("Compare your characters; the best value of each row is green.",
       "Charaktere vergleichen; der beste Wert jeder Zeile ist grün.")),
-    ("groups", "", 1920, 1200,
+    ("groups", "", 1920, 1710,
      ("Groups block: characters grouped by faction with level, played time and rates per hour",
       "Gruppen-Block: Charaktere nach Fraktion mit Level, Spielzeit und Raten pro Stunde"),
      ("Groups by class, race, faction or realm.", "Gruppen nach Klasse, Rasse, Fraktion oder Realm.")),
@@ -316,7 +317,7 @@ def _page(lang):
       <a class="btn primary" href="{REPO}/releases/latest">{word('Download for Windows', 'Für Windows herunterladen')}</a>
       <a class="btn ghost" href="{CURSEFORGE}">{word('Get the addon on CurseForge', 'Addon bei CurseForge holen')}</a>
     </div>
-    <img class="shot" src="{up}images/stats-{lang}.png" width="1920" height="1140" alt="{word('StatTracker page comparing five WoW characters: five Top 5 tiles and a table with the best value of each row highlighted', 'StatTracker-Seite, die fünf WoW-Charaktere vergleicht: fünf Top-5-Kacheln und eine Tabelle mit hervorgehobenen Bestwerten')}">
+    <img class="shot" src="{up}images/stats-{lang}.png" width="1920" height="2010" alt="{word('StatTracker page comparing five WoW characters: five Top 5 tiles and a table with the best value of each row highlighted', 'StatTracker-Seite, die fünf WoW-Charaktere vergleicht: fünf Top-5-Kacheln und eine Tabelle mit hervorgehobenen Bestwerten')}">
     <p class="note">{word("All screenshots show invented demo data - made-up characters, realms and numbers. Only the item pictures and the maps in them are the game's own (© Blizzard Entertainment).",
                           'Alle Bilder zeigen erfundene Demodaten - ausgedachte Charaktere, Realms und Zahlen. Nur die Item-Bilder und Karten darin stammen aus dem Spiel (© Blizzard Entertainment).')}</p>
   </div>

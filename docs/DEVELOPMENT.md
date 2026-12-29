@@ -88,9 +88,9 @@ To redo the screenshots after the stats page changed: `python tools/make_demo.py
 writes invented demo data per language (scans and play sessions) and variants of the page (`shot-stats.html`,
 `shot-rates.html`, `shot-compare.html`, `shot-groups.html`, `shot-sessions.html`, `shot-zones.html`, `shot-map.html` and, with `--snapshots`,
 `shot-recent.html`). Take one picture of each with Edge or
-Chrome in headless mode, 1280 x 760 at scale 1.5 (= 1920 x 1140; the groups picture 1280 x 800 =
-1920 x 1200; `recent-` 1280 x 760, `sessions-` 1280 x 1140 = 1920 x 1710), for example
-`msedge --headless=new --hide-scrollbars --force-device-scale-factor=1.5 --window-size=1280,760 --screenshot=stats-en.png file:///<folder>/en/shot-stats.html`,
+Chrome in headless mode at scale 1.5: `rates-` and `recent-` 1280 x 760 (= 1920 x 1140), `sessions-` and `groups-` 1280 x 1140 (= 1920 x 1710),
+`stats-` 1280 x 1340 (= 1920 x 2010), `compare-` the same, cut to the lower 1390 pixels (from the choice of characters on), for example
+`msedge --headless=new --hide-scrollbars --force-device-scale-factor=1.5 --window-size=1280,1340 --screenshot=stats-en.png file:///<folder>/en/shot-stats.html`,
 and copy them to `docs/images/` as `stats-`, `rates-`, `compare-`, `groups-`, `recent-` and `sessions-` plus `en`/`de`.
 The pages carry the five invented Top 5 tiles of the demo (`make_demo.DEMO_TOP5`); the variants are made by giving the actions of the blocks to a `View` and writing the page from it,
 not by a script in the page. Run the demo with `--snapshots 12` for these pictures as well, so the *History* block shows (the numbers do not change: the last scan is the single scan).
@@ -100,9 +100,13 @@ The pictures of the program window, `app-*.png` (Settings tab) and `top5-*.png` 
 `offscreen` platform, system fonts, 1.5 times the size) and replaces the game folder, the log and the status line by invented texts, so nothing of the machine shows.
 Copy them to `docs/images/`; `tests/test_docs_site.py` checks that the sizes written into `docs/index.html` are the real ones.
 
+The animated picture for the top of the READMEs, `tour-en.gif` / `tour-de.gif`, is made last, from the finished pictures in `docs/images/`, by
+`.venv-build/Scripts/python tools/make_gif.py` (960 x 570, five pictures of three seconds, about 350 KB). It takes the lower end of `stats-`, `groups-`
+and `sessions-` and the upper end of the others (`make_gif.FRAMES`); to try it with other pictures give `--pictures <folder> --out <folder>`.
+
 The map pictures (`map-`) need the continents of the game: add `--maps-from-game <WoW folder>` (and
 `--maps-product`, default `wowf`) to the demo run. The pictures of the continents and the outlines of the zones are read from that installation
-into the output folder; the zone numbers and tile ids in the tool are only numbers. `zones-` is 1280 x 760 at scale 1.5 of `shot-zones.html`;
+into the output folder; the zone numbers and tile ids in the tool are only numbers. `shot-map.html` shows the time together with invented flight routes (`make_demo.DEMO_FLIGHTS`). `zones-` is `shot-zones.html` at 1280 x 1140, cut to the block (x 24, y 865, 1872 x 760 pixels);
 `map-` is `shot-map.html` at 1280 x 1140, cut to the block (x 24, y 796, 1872 x 820 pixels). The lettering on the map is that of the language of
 the installation. Decision of the maintainer, 2026-12-28: the real map, credited to Blizzard Entertainment.
 
@@ -137,7 +141,7 @@ src/            start.py (entry script), the files the program bundles (template
   src/core/     names and version (app_info), folders (paths), settings (config), texts (i18n), colour schemes (theme), updater
   src/game/     the WoW installation and its files: wow_install, wow_icons, map_art, blp_decode, casclib_asset
   src/store/    the statistics database: lua_reader, stat_values, db_schema, importer, db_backup
-  src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
+  src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, played_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
   src/pages/    page_payload, outputs, stat_history, plotly_asset (what is shown and the files written);
                 blocks/ (the blocks of the stats page, one module each, and layout.py: which block fills which numbered place of the page)
   src/export/   export_xlsx
@@ -146,7 +150,7 @@ addon/          the WoW addon (copied into AddOns by the program)
 compiler/       PyInstaller build, the addon package for CurseForge (addon_package.py), the addon ZIP for the repository StatTracker-Addon (addon_zip.py)
                 addon-repo/ (its workflow and README, copied there by hand)
 tests/          pytest
-tools/          developer helpers (check_stats.py, make_demo.py, make_window_shots.py, make_live_shot.py, make_site.py) - not part of the release
+tools/          developer helpers (check_stats.py, make_demo.py, make_window_shots.py, make_live_shot.py, make_site.py, make_gif.py) - not part of the release
 docs/           this file and the landing page (written by tools/make_site.py)
 ```
 

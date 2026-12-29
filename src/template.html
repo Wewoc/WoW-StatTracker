@@ -6,7 +6,7 @@
 <title>StatTracker</title>
 <style>
   :root {
-    --heat-low: #ffec5a; --heat-mid: #ff8c14; --heat-high: #c81414; --heat-edge: #2a1000; --bg:#121212; --panel:#1b1b1b; --line:#2e2e2e; --fg:#e0e0e0; --dim:#8a8a8a; --gold:#f4c430; --best:#5dd16b;
+    --heat-low: #ffec5a; --heat-mid: #ff8c14; --heat-high: #c81414; --heat-edge: #2a1000; --map-flight: #73ccff; --bg:#121212; --panel:#1b1b1b; --line:#2e2e2e; --fg:#e0e0e0; --dim:#8a8a8a; --gold:#f4c430; --best:#5dd16b;
           --field:#101010; --head:#1e1e1e; --hover:#1a1a1a; --track:#2a2a2a; }
   * { box-sizing: border-box; }
   body { font-family: system-ui, Arial, sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 16px; }
@@ -52,8 +52,8 @@
   .rwrap th { cursor: default; }
   tr.total td { font-weight: 700; background: var(--head); }
   #sest td.num { white-space: nowrap; }   /* date, time and durations of the Sessions block stay on one line */
-  #map > input { margin: 10px 2px 0 0; }
-  #map > label { color: var(--fg); font-size: .85rem; margin-right: 14px; cursor: pointer; }
+  #map > input, #played > input { margin: 10px 2px 0 0; }
+  #map > label, #played > label { color: var(--fg); font-size: .85rem; margin-right: 14px; cursor: pointer; }
   #mapWrap { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
   .mapc { margin: 0; flex: 1 1 420px; max-width: 1002px; }
   .mapc figcaption { color: var(--dim); font-size: .8rem; margin-bottom: 4px; }
@@ -65,6 +65,14 @@
   .mapkey { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--dim); font-size: .8rem; }
   .mapkey i { width: 220px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--heat-low), var(--heat-mid), var(--heat-high)); }
   .mapbox .dot { position: absolute; display: none; transform: translate(-50%, -50%); border-radius: 50%; opacity: .9; border: 1px solid var(--heat-edge); }
+  .mapbox svg.ways { pointer-events: none; }   /* the flight routes: the zones and circles below stay reachable beside the lines */
+  .mapbox g { display: none; pointer-events: stroke; }
+  .mapbox polyline { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .mapbox .way { stroke: var(--map-flight); filter: drop-shadow(0 0 1px var(--heat-edge)) drop-shadow(0 0 1px var(--heat-edge)); }
+  .mapbox .reach { stroke: transparent; stroke-width: 12px; }
+  .mapbox g:hover .way { stroke: var(--fg); }
+  #mapm_flights:checked ~ #mapKey { display: none; }
+  #mapm_flights:checked ~ #mapWrap .m-flights, #mapm_both:checked ~ #mapWrap .m-flights, #mapm_both:checked ~ #mapWrap .m-time,
   #mapm_time:checked ~ #mapWrap .m-time, #mapm_herb:checked ~ #mapWrap .m-herb, #mapm_mine:checked ~ #mapWrap .m-mine,
   #mapm_skin:checked ~ #mapWrap .m-skin, #mapm_fish:checked ~ #mapWrap .m-fish, #mapm_disenchant:checked ~ #mapWrap .m-disenchant { display: block; }
   #zonest td.num { white-space: nowrap; }
@@ -79,6 +87,13 @@
   .heat td.off, .heat tr:hover td.off { background: none; }
   .heat i { display: block; width: 14px; height: 14px; border-radius: 2px; background: var(--gold); }
   .heat i.h1 { opacity: .3; }  .heat i.h2 { opacity: .5; }  .heat i.h3 { opacity: .75; }
+  .pmt { display: none; width: auto; }   /* the time played: the class against the race, the faction or the realm */
+  #pmWrap { max-height: none; }
+  .pmt td.num { min-width: 84px; white-space: nowrap; }
+  .pmt tr > :first-child, .pmt tr > :last-child { position: sticky; background: var(--head); }   /* the classes and the sums stay in sight of a wide table */
+  .pmt tr > :first-child { left: 0; }
+  .pmt tr > :last-child { right: 0; font-weight: 700; }
+  #pm_race:checked ~ #pmWrap .pm-race, #pm_faction:checked ~ #pmWrap .pm-faction, #pm_realm:checked ~ #pmWrap .pm-realm { display: table; }
   .note { color: var(--dim); font-size: .78rem; margin-top: 6px; }
   .gbar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
   .gbar .lbl { color: var(--dim); font-size: .8rem; }
@@ -124,6 +139,7 @@
 <div data-slot="15"></div>
 <div data-slot="14"></div>
 <div data-slot="2"></div>
+<div data-slot="16"></div>
 <div data-slot="5"></div>
 <div data-slot="8"></div>
 <div data-slot="9"></div>

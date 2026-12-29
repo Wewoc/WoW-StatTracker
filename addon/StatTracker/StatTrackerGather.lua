@@ -9,6 +9,9 @@
 --   record.zones = { [zone] = { time = seconds, afk = seconds of them flagged AFK (missing: the client cannot tell),
 --                                gather = { [kind] = { nodes = n, items = { [itemID] = count } } } (missing: nothing gathered) } }
 --   StatTrackerSessions.zoneNames = { [zone] = name in the language of the client }, itemNames = { [itemID] = name }
+--   record.flights = { [route] = how often } (missing: no complete flight), StatTrackerSessions.flightRoutes = { [route] = { map = continent,
+--     path = "x,y;x,y;..." } }: every way once, its points in 1/10000 of the continent's width and height;
+--     route = "<continent>:<x,y of the start>:<x,y of the end>" of the first flight on it
 --   kind = "herb", "mine", "skin", "fish" or "disenchant"; nodes = how many objects, corpses, casts of the line or items gave something
 --   zone = "m<uiMapID>" (a map of the type Zone; a cave or a house counts to the zone around it), "i<instanceID>" or "taxi"
 --
@@ -16,6 +19,9 @@
 --   * the zone only changes when the game names a map of the type Zone: at a border it answers with the continent for a moment, the
 --     character then stays in the zone before; after a loading screen the time is not counted until the zone is known;
 --   * a self flown mount is no travel: only a flight path is (UnitOnTaxi);
+--   * a flight is only recorded from its start to its landing: one with a /reload, a logout, a loading screen, a missing position or a second
+--     continent is dropped (its time counts as travel all the same); flights with about the same start and the same end are one route, the
+--     way back is another; the newest way of a route replaces the older one;
 --   * a value the client marks as secret is not used; nothing is read from the game when the counters are asked for (the logout);
 --   * an item counts when its loot slot is taken (once, the game may report a slot twice), with the number the loot window shows;
 --   * loot is gathering when the client calls it fishing loot, or when it follows a cast of a gathering spell at once and comes from
@@ -40,6 +46,11 @@ local MAP_STEPS = 6                             -- how far up from a map the zon
 local AREA_GRID = 12                            -- points across and down a zone's rectangle, to find one inside it
 local MAX_MAP = 4000                            -- map ids asked for the continents
 local RECHECK = { 1, 3, 10 }                    -- seconds after an event: the map and UnitOnTaxi answer late
+
+local FLIGHT_STEP = 5                           -- seconds between two points of a flight
+local TAKEOFF_WAIT = 11                         -- seconds from the lost control to the flag of the flight at most (the last RECHECK)
+local SAME_PLACE = 100                          -- 1/10000 of the continent: starts (or ends) this close are the same place
+local MAX_POINTS = 720                          -- an hour; more is no flight path
 
 local LOOT_WAIT = 3                             -- seconds between a gathering cast and its loot window at most
 local ITEM_SLOT = 1                             -- Enum.LootSlotType.Item
@@ -68,7 +79,11 @@ local grown = nil                               -- { source, zone, at, items }: 
 local window = nil                              -- the slots of the open loot window that count: [slot] = { kind, item, count, source }
 local kindOf = {}                               -- [source GUID] = kind: a window that is opened again (full bags) still counts
 local counted = {}                              -- [kind .. source GUID] = true: the node is counted
-local bound = nil                               -- { key, start, zones, zone = current or nil, since = epoch, afk = flagged or nil }
+local routes = {}                               -- [route] = { map, path }: the ways flown since the start of the addon
+local flight = nil                              -- { map, points, session = bound }: the flight that is being recorded
+local grounded = false                          -- the character was seen off a flight path: the next flight is seen from its start
+local takeoff = nil                             -- { map, point, at }: where the control was lost last
+local bound = nil                               -- { key, start, flights, zones, zone = current or nil, since = epoch, afk = flagged or nil }
 local afkTracked = false
 
 local function Have(fn) return type(fn) == "function" end
@@ -246,6 +261,15 @@ local function Copy(zones)                      -- the counters of a record, wit
     return out
 end
 
+local function CopyFlights(flights)
+    local out = {}
+    if type(flights) ~= "table" then return out end
+    for id, count in pairs(flights) do
+        if type(id) == "string" and Finite(count) then out[id] = count end
+    end
+    return out
+end
+
 local function Entry(zone)                      -- the counters of a zone of the bound session, made when needed
     local entry = bound.zones[zone]
     if not entry then
@@ -277,9 +301,121 @@ local function Bind()                           -- the counters of the session o
     end
     if bound and bound.key == s.key and bound.start == s.start then return bound end
     local record = Have(sessions.Record) and sessions.Record(s.key, s.start) or nil
-    bound = { key = s.key, start = s.start, zones = Copy(record and record.zones), since = time() }
+    bound = { key = s.key, start = s.start, zones = Copy(record and record.zones), since = time(),
+        flights = CopyFlights(record and record.flights) }
     bound.afk = afkTracked and Read(UnitIsAFK, "player") and true or nil
     return bound
+end
+
+-- ---------------------------------------------------------------------------------------------------- flight paths
+
+local function Spot(map)                        -- where the character is on a map, in 1/10000 of its width and height; or nil
+    local at = Read(C_Map.GetPlayerMapPosition, map, "player")
+    if type(at) ~= "table" or not Number(at.x) or not Number(at.y) then return nil end
+    if at.x < 0 or at.x > 1 or at.y < 0 or at.y > 1 then return nil end
+    return { math.floor(at.x * 10000 + 0.5), math.floor(at.y * 10000 + 0.5) }
+end
+
+local function Known(map, first, last)          -- the id of the closest known route with about the same start and end, or nil
+    local best, distance = nil, nil
+    local function Look(list)
+        if type(list) ~= "table" then return end
+        for id in pairs(list) do
+            local m, x1, y1, x2, y2 = tostring(id):match("^(%d+):(%d+),(%d+):(%d+),(%d+)$")
+            if m and tonumber(m) == map then
+                local off = math.max(math.abs(x1 - first[1]), math.abs(y1 - first[2]), math.abs(x2 - last[1]), math.abs(y2 - last[2]))
+                if off <= SAME_PLACE and (not distance or off < distance or (off == distance and id < best)) then best, distance = id, off end
+            end
+        end
+    end
+    Look(routes)
+    Look(type(StatTrackerSessions) == "table" and StatTrackerSessions.flightRoutes)
+    return best
+end
+
+local function AddPoint(points, point)
+    local last = points[#points]
+    if not last or last[1] ~= point[1] or last[2] ~= point[2] then points[#points + 1] = point end
+end
+
+local function Landed(b, done)                  -- a complete flight: its way is kept (the newest one wins) and it is counted
+    local points = done.points
+    if #points < 2 then return end
+    local first, last = points[1], points[#points]
+    local id = Known(done.map, first, last)
+        or string.format("%d:%d,%d:%d,%d", done.map, first[1], first[2], last[1], last[2])
+    local path = {}
+    for i, point in ipairs(points) do path[i] = string.format("%d,%d", point[1], point[2]) end
+    routes[id] = { map = done.map, path = table.concat(path, ";") }
+    b.flights[id] = (b.flights[id] or 0) + 1
+end
+
+local function Fly(step)                        -- looks at the flight; step: it is time for a point
+    local on = Read(UnitOnTaxi, "player")
+    local b = Bind()
+    if type(on) ~= "boolean" or not b or type(C_Map) ~= "table" then
+        flight, grounded, takeoff = nil, false, nil
+        return
+    end
+    if not flight then
+        if not on then
+            grounded = true
+        elseif grounded then                    -- one try per flight: what is not seen from its start is not recorded
+            grounded = false
+            if takeoff and time() - takeoff.at <= TAKEOFF_WAIT then
+                flight = { map = takeoff.map, points = { takeoff.point }, session = b }
+            end
+            takeoff = nil
+        end
+        return
+    end
+    local here = Gather.Here()
+    local point = (step or not on) and Spot(flight.map) or nil
+    if flight.session ~= b or (here and here ~= flight.map) or ((step or not on) and not point) or #flight.points >= MAX_POINTS then
+        flight = nil                            -- a flight with a hole or on two continents is no route
+        grounded = not on
+        return
+    end
+    if point then AddPoint(flight.points, point) end
+    if not on then
+        local done = flight
+        flight, grounded = nil, true
+        Landed(b, done)
+    end
+end
+
+local function Watch(step)                      -- Fly, and a point every few seconds while a flight lasts; an error ends the recording of it
+    local before = flight
+    if not pcall(Fly, step) then flight, grounded, takeoff = nil, false, nil end
+    if not flight or (flight == before and not step) then return end
+    if type(C_Timer) ~= "table" or not Have(C_Timer.After) then
+        flight = nil
+        return
+    end
+    local this = flight
+    C_Timer.After(FLIGHT_STEP, function()
+        if flight == this then Watch(true) end
+    end)
+end
+
+local function OnControlLost()                  -- a flight may begin: this is where (the flag of the flight may come later)
+    takeoff = nil
+    if flight or not grounded or type(C_Map) ~= "table" then return end
+    local map = Gather.Here()
+    local point = map and Spot(map)
+    if point then takeoff = { map = map, point = point, at = time() } end
+end
+
+-- The flights of this session { [route] = how often } and the ways of these routes flown since the start of the addon { [route] = { map, path } }
+-- (copies), or nil. Reads nothing from the game; a flight that is not over is not in it.
+function Gather.Flights(key, start)
+    if not bound or bound.key ~= key or bound.start ~= start or not next(bound.flights) then return nil end
+    local flights, ways = {}, {}
+    for id, count in pairs(bound.flights) do
+        flights[id] = count
+        if routes[id] then ways[id] = { map = routes[id].map, path = routes[id].path } end
+    end
+    return flights, ways
 end
 
 local function Update()
@@ -287,6 +423,7 @@ local function Update()
     if not b then return end
     local zone, name = Where()
     Flush()
+    Watch()
     if not zone then return end                 -- not known: stay where the character was
     b.zone = zone
     if name then names[zone] = name end
@@ -305,6 +442,7 @@ local function OnLoadingScreen()                -- what came before counts to th
     if not b then return end
     Flush()
     b.zone = nil
+    flight, grounded, takeoff = nil, false, nil
     Soon()
 end
 
@@ -490,6 +628,7 @@ if Have(CreateFrame) then
         elseif event == "LOOT_CLOSED" then
             window = nil
         else
+            if event == "PLAYER_CONTROL_LOST" then pcall(OnControlLost) end
             pcall(Soon)
         end
     end)

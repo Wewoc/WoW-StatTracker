@@ -4,12 +4,13 @@
 # zone_map.py
 # StatTracker - the block "Map" of the stats page: the continents in grey with the zones of the ticked characters colored in, from the low to
 # the high color the more; a zone without an outline (payload "zones.areas") gets a circle in its middle instead, the larger the more; a
-# choice above says what the colors show (the time or the pieces of one kind of gathering). The choice is plain radio
+# choice above says what the colors show (the time or the pieces of one kind of gathering). With flights in the payload ("zones.flights") the
+# choice also has the flight routes alone and the time with the routes over it: a line per route, thicker the more often it was flown. The choice is plain radio
 # buttons and CSS, so it also works in the file opened in a browser. The pictures are not in the block: the page script gives every
 # <img data-map> its picture out of the data of the page ("zones.images"), so the page holds each picture once; without one the zones stand
 # on an empty ground. Zones without a place on a map (instances, travel) are named under the maps. The figures come from the payload, the
 # adding up is zone_rules. render() gives the whole block; handle() answers "selection" with the zones, the hidden maps and the two texts.
-# Left out (empty text) without a zone that has a place. Needs markup, view, numfmt, zone_rules.
+# Left out (empty text) without a zone that has a place and without a flight. Needs markup, view, numfmt, zone_rules.
 
 import math
 
@@ -20,6 +21,7 @@ from rules import zone_rules as rules
 
 USES_SELECTION = True
 SMALL, LARGE = 12, 48            # the diameter of the smallest and the largest circle in pixels
+THIN, THICK, STEP = 2, 5, 0.5    # the width of a route flown once, the largest one, and what every further flight adds (as in the addon)
 SHAPE = (1002, 668)              # the shape of a map that has no picture data
 
 
@@ -42,11 +44,43 @@ def _metrics(payload) -> list:
     return ["time"] + [kind for kind in rules.KINDS if kind in kinds]
 
 
+def _choices(payload) -> list:
+    """[(name, text)] of the choice above the maps, in the order of the addon: the time, with flights these two, the kinds of gathering."""
+    first, *kinds = _metrics(payload)
+    flights = [("flights", ui(payload, "map_flights")), ("both", ui(payload, "map_both"))] if _routes(payload) else []
+    return [(first, ui(payload, "map_time")), *flights, *((kind, _kind(payload, kind)) for kind in kinds)]
+
+
+def _routes(payload) -> dict:
+    return (payload["zones"].get("flights") or {}).get("routes") or {}
+
+
+def _lines(payload, view) -> dict:
+    """{map id: the flight routes of the ticked characters as HTML}, each route once with the flights of all of them added up."""
+    routes, by_char = _routes(payload), (payload["zones"].get("flights") or {}).get("chars") or {}
+    counts = {}
+    for char in view.chars():
+        for route, count in (by_char.get(char["key"]) or {}).items():
+            counts[route] = counts.get(route, 0) + count
+    found = {}
+    for route, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])):          # thin lines last: they lie on top of the thick ones
+        width, height = _size_of((payload["zones"].get("maps") or {}).get(routes[route]["map"]) or {})
+        spots = [spot.split(",") for spot in routes[route]["path"].split(";")]
+        points = " ".join(f"{int(x) * width / 10000:.1f},{int(y) * height / 10000:.1f}" for x, y in spots)
+        thick = min(THICK, THIN + (count - 1) * STEP)
+        title = f'{ui(payload, "map_flights")}: {numfmt.fixed(count, 0, payload.get("lang") or "en")}'
+        found.setdefault(routes[route]["map"], []).append(
+            f'<g class="m-flights"><title>{esc(title)}</title><polyline class="reach" points="{points}"/>'
+            f'<polyline class="way" points="{points}" style="stroke-width:{thick:g}px"/></g>')
+    return {map_id: "".join(lines) for map_id, lines in found.items()}
+
+
 def _map_ids(payload) -> list:
-    """The maps any character of the page has a zone on."""
+    """The maps any character of the page has a zone or a flight on."""
     zones = payload["zones"]
     places = zones.get("places") or {}
     used = {places[zone]["map"] for entries in zones["chars"].values() for zone in entries if zone in places}
+    used |= {route["map"] for route in _routes(payload).values()}
     return sorted(used, key=lambda i: (len(i), i))
 
 
@@ -87,12 +121,13 @@ def _state(payload, view):
                                       f'width:{size}px;height:{size}px;background:{_heat(share)}" title="{esc(title)}"></span>')
     off = " · ".join(f'{names.get(row["zone"]) or row["zone"]} {duration(payload, row["seconds"])}' for row in rows if row["zone"] not in places)
     off = f'{ui(payload, "map_off")} {off}' if off else ""
-    drawn = {}
+    drawn, lines = {}, _lines(payload, view)
     for map_id, found in dots.items():
         width, height = _size_of(defs.get(map_id) or {})
         area = (f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="none" fill-rule="evenodd">{"".join(shapes[map_id])}</svg>'
                 if shapes[map_id] else "")
-        drawn[map_id] = area + "".join(found)
+        over = f'<svg class="ways" viewBox="0 0 {width} {height}" preserveAspectRatio="none">{lines[map_id]}</svg>' if map_id in lines else ""
+        drawn[map_id] = area + "".join(found) + over
     return drawn, off, rows
 
 
@@ -107,9 +142,9 @@ def _updates(payload, view):
 
 
 def render(payload, view=None, slot=None, **_) -> str:
-    """The whole block, or "" when no zone has a place on a map. Reads the payload only."""
+    """The whole block, or "" when no zone has a place on a map and there is no flight. Reads the payload only."""
     zones = payload.get("zones") or {}
-    if not zones.get("chars") or not zones.get("places") or not payload.get("chars") or not _map_ids(payload):
+    if not zones.get("chars") or not payload.get("chars") or not _map_ids(payload):
         return ""
     dots, off, _rows = _state(payload, view or View(payload))
     defs = zones.get("maps") or {}
@@ -122,9 +157,10 @@ def render(payload, view=None, slot=None, **_) -> str:
                        f'<div class="mapbox" style="aspect-ratio: {width} / {height}"><img data-map="{esc(map_id)}" alt="">'
                        f'<div id="mapdots_{esc(map_id)}">{html}</div></div></figure>')
     choice = "".join(
-        f'<input type="radio" name="mapm" id="mapm_{metric}"{" checked" if metric == "time" else ""}>'
-        f'<label for="mapm_{metric}">{esc(ui(payload, "map_time") if metric == "time" else _kind(payload, metric))}</label>'
-        for metric in _metrics(payload))
+        f'<input type="radio" name="mapm" id="mapm_{name}"{" checked" if name == "time" else ""}>'
+        f'<label for="mapm_{name}">{esc(text)}</label>'
+        for name, text in _choices(payload))
+    note = ui(payload, "map_note") + (f' {ui(payload, "map_flights_note")}' if _routes(payload) else "")
     shown = any(dots.values())
     return (
         '<details class="rates" id="map">\n'
@@ -134,12 +170,12 @@ def render(payload, view=None, slot=None, **_) -> str:
         f'  <div id="mapWrap">{"".join(figures)}</div>\n'
         f'  <div class="mapkey" id="mapKey">{esc(ui(payload, "map_less"))}<i></i>{esc(ui(payload, "map_more"))}</div>\n'
         f'  <div class="note" id="mapOff"{"" if off else " hidden"}>{esc(off)}</div>\n'
-        f'  <div class="note" id="mapNote">{esc(ui(payload, "map_note"))}</div>\n'
+        f'  <div class="note" id="mapNote">{esc(note)}</div>\n'
         '</details>')
 
 
 def handle(payload, view, slot, action, args):
     """The parts of the block that change when the ticked characters change."""
-    if action != "selection" or not (payload.get("zones") or {}).get("places"):
+    if action != "selection" or not (payload.get("zones") or {}).get("chars") or not _map_ids(payload):
         return []
     return _updates(payload, view)

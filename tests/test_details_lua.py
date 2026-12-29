@@ -98,14 +98,17 @@ def test_the_button_of_the_live_window_opens_and_closes_the_details():
     assert lua.eval("NS.Details.window:IsShown()") is True
     assert cells(lua, "head")[:4] == ["Zone", "Time", "AFK", ""] and cells(lua, "sum")[:3] == ["Sum", "1m", "0s"]
     assert lua.eval("NS.Details.window.title.text") == "StatTracker - Details: Alice-Realm"
-    lua.execute("local b = NS.Details.window.totalButton; b.scripts.OnClick(b)")
+    assert lua.eval("NS.Details.window.viewButton.text") == "Session"
+    lua.execute("local b = NS.Details.window.viewButton; b.scripts.OnClick(b)")
+    assert lua.eval("NS.Details.window.viewButton.text") == "Total"
     assert cells(lua, "head")[:5] == ["Zone", "Time", "AFK", "Herbs", "Ore"]
     assert cells(lua, "sum")[:5] == ["Sum", "1h 10m", "1m", "6", "4"]
     assert cells(lua, "rows[2]")[:5] == ["Stonetalon", "8m", "20s", "-", "4"]
     assert lua.eval("NS.Details.window.width") == 20 + 150 + 2 * 62 + 2 * 70
     lua.execute("local r = NS.Details.window.rows[2]; r.scripts.OnEnter(r)")
     assert (lua.eval("TIP[1]"), lua.eval("TIP[2]")) == ("Stonetalon", "Copper Ore 4")
-    lua.execute("local b = NS.Details.window.sessionButton; b.scripts.OnClick(b)")
+    lua.execute("local b = NS.Details.window.viewButton; b.scripts.OnClick(b)")
+    assert lua.eval("NS.Details.window.viewButton.text") == "Session"
     assert cells(lua, "head")[3] == "" and lua.eval("NS.Details.window.rows[2].shown") is False
     lua.execute("local b = NS.Live.window.details; b.scripts.OnClick(b)")
     assert lua.eval("NS.Details.window:IsShown()") is False
@@ -126,7 +129,7 @@ def test_many_zones_scroll_with_the_mouse_wheel():
     zones = ", ".join(f"m{n} = {{ time = {100 * n}, afk = 0 }}" for n in range(1, 21))
     lua = boot(f'StatTrackerSessions = {{ version = 1, sessions = {{ {{ key = "Alice-Realm", start = 1, stop = 2, zones = {{ {zones} }} }} }} }}')
     wait(lua, 10)
-    lua.execute("NS.Details.Open(); local b = NS.Details.window.totalButton; b.scripts.OnClick(b)")
+    lua.execute("NS.Details.Open(); local b = NS.Details.window.viewButton; b.scripts.OnClick(b)")
     first = lambda: cells(lua, "rows[1]")[0]
     assert first() == "m20" and "zones 1-14 of 21" in lua.eval("NS.Details.window.foot.text")
     wheel = "local w = NS.Details.window; w.scripts.OnMouseWheel(w, %d)"
@@ -177,6 +180,7 @@ def test_switching_between_session_and_total_starts_at_the_top_again():
     zones = ", ".join(f"m{n} = {{ time = {100 * n}, afk = 0 }}" for n in range(1, 21))
     lua = boot(f'StatTrackerSessions = {{ version = 1, sessions = {{ {{ key = "Alice-Realm", start = 1, stop = 2, zones = {{ {zones} }} }} }} }}')
     wait(lua, 10)
-    lua.execute("NS.Details.Open(); local b = NS.Details.window.totalButton; b.scripts.OnClick(b)")
-    lua.execute("local w = NS.Details.window; w.scripts.OnMouseWheel(w, -3); local b = w.totalButton; b.scripts.OnClick(b)")
+    lua.execute("NS.Details.Open(); local b = NS.Details.window.viewButton; b.scripts.OnClick(b)")
+    lua.execute("local t = NS.Details.Table; NS.Details.Table = function() return t(true) end")      # the session is as long
+    lua.execute("local w = NS.Details.window; w.scripts.OnMouseWheel(w, -3); local b = w.viewButton; b.scripts.OnClick(b)")
     assert cells(lua, "rows[1]")[0] == "m20"

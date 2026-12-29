@@ -183,11 +183,12 @@ V5_TABLES = ["session_stats", "sessions"]
 V6_TABLES = ["gather_item_defs", "session_gather", "session_gather_items", "session_zones", "zone_defs"]
 V7_TABLES = ["map_defs", "zone_places"]
 V8_TABLES = ["zone_areas"]
+V9_TABLES = ["flight_routes", "session_flights"]
 
 
-def test_a_new_database_has_the_tables_of_schema_3_5_6_7_and_8(tmp_path):
+def test_a_new_database_has_the_tables_of_schema_3_and_5_to_9(tmp_path):
     db_schema.init_db(tmp_path / "new.db").close()
-    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES, *V6_TABLES, *V7_TABLES, *V8_TABLES])
+    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES, *V6_TABLES, *V7_TABLES, *V8_TABLES, *V9_TABLES])
 
 
 def make_v4(path, monkeypatch):
@@ -501,3 +502,42 @@ def test_schema_7_gets_the_table_of_the_zone_shapes_empty(tmp_path, monkeypatch)
     conn.close()
     (copy,) = migration_copies(tmp_path)
     assert version(copy) == 7
+
+
+def make_v8(tmp_path, monkeypatch):
+    """A database of schema 8 with a scan and a session, and no copy lying around."""
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 8)
+        db = make_v01(tmp_path / "v8.db")
+        db_schema.init_db(db).close()
+    shutil.rmtree(tmp_path / "backups")
+    conn = sqlite3.connect(db)
+    conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', 100, 160)")
+    conn.execute("INSERT INTO session_zones VALUES (1, 'taxi', 60, 0)")
+    conn.commit()
+    conn.close()
+    assert version(db) == 8 and not set(V9_TABLES) & set(layout(db))
+    return db
+
+
+def test_schema_8_gets_the_tables_of_the_flights_empty_and_everything_else_stays(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    db = make_v8(tmp_path, monkeypatch)
+    before = rows(db)
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db") and rows(db) == before
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT * FROM session_zones").fetchall() == [(1, "taxi", 60, 0)]
+    assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V9_TABLES] == [0, 0]
+    conn.close()
+    (copy,) = migration_copies(tmp_path)
+    assert version(copy) == 8 and not set(V9_TABLES) & set(layout(copy))
+
+
+def test_a_failing_step_to_schema_9_leaves_the_database_at_schema_8(tmp_path, monkeypatch):
+    db = make_v8(tmp_path, monkeypatch)
+    before = layout(db)
+    monkeypatch.setattr(db_schema, "TABLES_V9", (*db_schema.TABLES_V9[:1], "CREATE TABLE broken ("))
+    with pytest.raises(sqlite3.OperationalError):
+        db_schema.init_db(db)
+    assert version(db) == 8 and layout(db) == before and migration_copies(tmp_path)

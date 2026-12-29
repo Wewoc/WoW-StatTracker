@@ -246,9 +246,7 @@ def draw_details(lang, path):
     widths = [150, 62, 62] + [70] * len(kinds)
     width, height = 20 + sum(widths), 90 + len(rows) * ROW_H + 26
     image, p = _window(width, height, f"StatTracker - Details: {CHAR_NAME}-{CHAR_REALM}")
-    session, total_word = ("Sitzung", "Gesamt") if lang == "de" else ("Session", "Total")
-    _button(p, QRectF(MARGIN + 10, MARGIN + 28, 90, 20), session)
-    _button(p, QRectF(MARGIN + 106, MARGIN + 28, 90, 20), total_word, pressed=True)
+    _button(p, QRectF(MARGIN + 10, MARGIN + 28, 90, 20), "Gesamt" if lang == "de" else "Total")
 
     def line(values, top, color):
         x = MARGIN + 10
@@ -289,7 +287,7 @@ def _heat(share):
 
 
 def draw_map(lang, demo, path, continent=1415):
-    """The map window in its dark look: the grey continent, the zones with time lit on it."""
+    """The map window in its dark look: the grey continent, the zones with time lit on it and the invented flight routes over them."""
     maps = Path(demo) / lang / "maps"
     picture = next(iter(sorted(maps.glob(f"map-{continent}-*.png"))), None)
     if picture is None:
@@ -300,7 +298,7 @@ def draw_map(lang, demo, path, continent=1415):
     width, height = round(map_w) + 20, round(map_h) + 62
     image, p = _window(width, height, f"StatTracker - {'Karte' if lang == 'de' else 'Map'}: {CHAR_NAME}-{CHAR_REALM}")
     words = ((make_demo.DEMO_MAPS[continent][0][LANGS.index(lang)], 150),) + tuple(
-        (w, 80) for w in (("Gesamt", "Zeit", "Dunkel") if lang == "de" else ("Total", "Time", "Dark")))
+        zip(("Gesamt", "Zeit + Fluege", "Dunkel") if lang == "de" else ("Total", "Time + flights", "Dark"), (80, 110, 80)))
     x = MARGIN + 10
     for text, w in words:
         _button(p, QRectF(x, MARGIN + 28, w, 20), text)
@@ -326,6 +324,16 @@ def draw_map(lang, demo, path, continent=1415):
             p.drawPath(_outline(files[0].read_text(encoding="ascii")))
         else:
             p.drawEllipse(QPointF((rect[0] + rect[1]) / 2 * art.width(), (rect[2] + rect[3]) / 2 * art.height()), 9, 9)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for (map_id, places), count in zip(make_demo.DEMO_FLIGHTS, make_demo.FLIGHT_WEIGHTS):
+        if map_id != continent:
+            continue
+        spots = [[int(n) / 10000 for n in spot.split(",")] for spot in make_demo._way(places).split(";")]
+        way = QPainterPath(QPointF(spots[0][0] * art.width(), spots[0][1] * art.height()))
+        for left, top in spots[1:]:
+            way.lineTo(left * art.width(), top * art.height())
+        p.setPen(QPen(QColor(115, 204, 255), min(2 + (count - 1) * 0.5, 5) / scale))       # as thick as the addon draws it
+        p.drawPath(way)
     p.restore()
     return _save(image, p, path)
 

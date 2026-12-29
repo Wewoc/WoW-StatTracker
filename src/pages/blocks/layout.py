@@ -16,7 +16,7 @@
 
 import re
 
-from pages.blocks import char_picker, footer, groups, heatmaps, history_links, rates, recent, reputation, sessions, stat_table, top5, zone_map, zones
+from pages.blocks import char_picker, footer, groups, heatmaps, history_links, played, rates, recent, reputation, sessions, stat_table, top5, zone_map, zones
 from pages.blocks.view import View
 
 # place number -> (block module name, arguments for its render); every place of the page has an entry here
@@ -34,6 +34,7 @@ INDEX = {
     13: ("recent", {}),
     14: ("zones", {}),
     15: ("zone_map", {}),
+    16: ("played", {}),
 }
 
 MODULES = {
@@ -50,6 +51,7 @@ MODULES = {
     "recent": recent,
     "zones": zones,
     "zone_map": zone_map,
+    "played": played,
 }
 
 SLOT = re.compile(r'<div data-slot="(\d+)"></div>')

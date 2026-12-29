@@ -61,6 +61,7 @@ LEAF_MODULES = {
     "session_rules": set(),
     "heat_rules": set(),
     "zone_rules": set(),
+    "played_rules": {"group_rules"},
     "markup": set(),                       # the blocks of the stats page (pages/blocks): they read the payload and use nothing else
     "view": set(),
     "history_links": {"markup"},
@@ -76,9 +77,10 @@ LEAF_MODULES = {
     "recent": {"markup", "numfmt"},
     "zones": {"markup", "view", "numfmt", "zone_rules"},
     "zone_map": {"markup", "view", "numfmt", "zone_rules"},
+    "played": {"markup", "view", "cells", "played_rules"},
     "char_picker": {"markup"},
     "stat_table": {"markup", "view", "table_rules"},
-    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "recent", "zones", "zone_map", "view"},           # a new block module is added here and in layout.INDEX/MODULES
+    "layout": {"history_links", "char_picker", "top5", "groups", "rates", "reputation", "stat_table", "footer", "sessions", "heatmaps", "recent", "zones", "zone_map", "played", "view"},           # a new block module is added here and in layout.INDEX/MODULES
 }
 
 

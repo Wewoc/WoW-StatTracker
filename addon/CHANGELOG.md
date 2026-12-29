@@ -3,6 +3,13 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.6.0
+
+- New: the addon records your **flight routes**: the way of every flight with a flight master, each route once, and how often you flew it in each session. A flight that is cut short by `/reload` or logout, or that leads to another continent, is not recorded as a route; its time still counts as travel
+- New: the map shows the routes as light blue lines, thicker the more often you flew them, alone (**Flights**) or over the time (**Time + flights**)
+- Changed: the button for time and gathering on the map opens a list instead of stepping through
+- Changed: in the map and the details one button switches between **Session** and **Total** and names what is shown
+
 ## 0.5.0
 
 - New: the live window shows the current zone with your time there and what you gathered in this session

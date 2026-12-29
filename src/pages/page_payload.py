@@ -132,15 +132,31 @@ def heat_payload(conn, keys):
     return heat_rules.heat((start, stop) for key, start, stop in rows if key in keys)
 
 
-def _places(conn, zones):
+def _flights(conn, keys):
+    """The flights of the characters of the page over all their sessions: {"chars": {key: {route: count}}, "routes": {route: {"map": map id as
+    text, "path": "x,y;x,y;..." in 1/10000 of the map}}}. A route whose way is not known is left out. None without a flight, also for a
+    database from before schema 9."""
+    if not conn.execute("PRAGMA table_info(flight_routes)").fetchone():
+        return None
+    chars, routes = {}, {}
+    for key, route, map_id, path, count in conn.execute(
+            "SELECT s.char_key, f.route, r.map_id, r.path, SUM(f.count) FROM session_flights f JOIN sessions s USING (session_id) "
+            "JOIN flight_routes r USING (route) GROUP BY s.char_key, f.route ORDER BY s.char_key, f.route"):
+        if key in keys:
+            chars.setdefault(key, {})[route] = count
+            routes[route] = {"map": str(map_id), "path": path}
+    return {"chars": chars, "routes": routes} if chars else None
+
+
+def _places(conn, zones, more=()):
     """({zone: {"map": map id as text, "x", "y": the middle of the zone as fractions of the map}}, {map id as text: {"name", "width",
-    "height"}}) for the zones of the page; both empty for a database from before schema 7."""
+    "height"}}) for the zones of the page, the maps with those of `more`; both empty for a database from before schema 7."""
     if not conn.execute("PRAGMA table_info(zone_places)").fetchone():
         return {}, {}
     places = {zone: {"map": str(map_id), "x": (min_x + max_x) / 2, "y": (min_y + max_y) / 2}
               for zone, map_id, min_x, max_x, min_y, max_y in conn.execute("SELECT zone, map_id, min_x, max_x, min_y, max_y FROM zone_places")
               if zone in zones}
-    used = {place["map"] for place in places.values()}
+    used = {place["map"] for place in places.values()} | set(more)
     maps = {str(map_id): {"name": name, "width": width, "height": height}
             for map_id, name, width, height in conn.execute("SELECT map_id, name, width, height FROM map_defs") if str(map_id) in used}
     return places, maps
@@ -169,7 +185,8 @@ def area_entries(conn, zones):
 
 def zones_payload(conn, keys):
     """The time per zone and what was gathered there, added up per character of the page over all its sessions: {"chars": {key: {zone:
-    {"seconds", "afk", "gather": {kind: {item id as text: count}}}}}, "names": {zone: name}, "items": {item id as text: name}}. The ids are text,
+    {"seconds", "afk", "gather": {kind: {item id as text: count}}}}}, "names": {zone: name}, "items": {item id as text: name}},
+    with "flights" (see _flights) only when there is one. The ids are text,
     because the page hands the data back as JSON. An AFK time that one session does not know is None for the sum. None without zones, also for a
     database from before schema 6, which is only read."""
     if not (set(SESSION_COLUMNS) <= {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
@@ -192,8 +209,9 @@ def zones_payload(conn, keys):
             entry["gather"].setdefault(kind, {})[str(item)] = count
             used.add(item)
     zones = {zone for entries in chars.values() for zone in entries}
-    places, maps = _places(conn, zones)
-    return {"chars": chars, "places": places, "maps": maps,
+    flights = _flights(conn, keys)
+    places, maps = _places(conn, zones, {route["map"] for route in flights["routes"].values()} if flights else ())
+    return {"chars": chars, "places": places, "maps": maps, **({"flights": flights} if flights else {}),
             "names": {zone: name for zone, name in conn.execute("SELECT zone, name FROM zone_defs") if zone in zones},
             "items": {str(item): name for item, name in conn.execute("SELECT item_id, name FROM gather_item_defs") if item in used}}
 

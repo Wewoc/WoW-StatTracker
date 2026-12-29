@@ -289,3 +289,94 @@ def test_the_page_shows_the_maps_in_grey_with_the_colors_of_the_root():
         assert f"--heat-{name}: #" in text
     for metric in ("time", "herb", "mine", "skin", "fish", "disenchant"):
         assert f"#mapm_{metric}:checked ~ #mapWrap .m-{metric}" in text
+
+
+# ---------------------------------------------------------------- the flight routes
+AB, BA = "1414:0,0:5000,10000", "1414:5000,10000:0,0"
+WAYS = {AB: {"map": 1414, "path": "0,0;2500,2500;5000,10000"}, BA: {"map": 1414, "path": "5000,10000;0,0"}}
+
+
+def with_flights(conn, first, second, ways=WAYS):
+    """The characters A- and B- with a further session each that has these flights."""
+    records = [{"key": key, "start": 900, "stop": 990, "zones": {"taxi": {"time": 5}}, "flights": flights} for key, flights in (("A-", first), ("B-", second))]
+    importer.import_sessions(conn, {"version": 1, "sessions": dict(enumerate(records, 1)), "flightRoutes": ways})
+
+
+def drawn(html):
+    """[(title, points, width)] of the routes in the order they are drawn; the wide line for the mouse has the same points."""
+    found = re.findall(r'<g class="m-flights"><title>([^<]*)</title><polyline class="reach" points="([^"]*)"/>'
+                       r'<polyline class="way" points="([^"]*)" style="stroke-width:([\d.]+)px"/></g>', html)
+    assert all(reach == way for _t, reach, way, _w in found) and html.count("<g ") == len(found)
+    return [(title, way, width) for title, _reach, way, width in found]
+
+
+def test_the_payload_has_the_flights_per_character_and_each_way_once(conn):
+    with_flights(conn, {AB: 2}, {AB: 1, BA: 1})
+    importer.import_sessions(conn, {"version": 1, "sessions": {1: {"key": "A-", "start": 2000, "stop": 2100, "flights": {AB: 3, "no way": 1}}}})
+    flights = page_payload.zones_payload(conn, {"A-", "B-"})["flights"]
+    assert flights["chars"] == {"A-": {AB: 5}, "B-": {AB: 1, BA: 1}}                       # a route without a way is left out
+    assert flights["routes"] == {route: {"map": "1414", "path": way["path"]} for route, way in WAYS.items()}
+    assert set(page_payload.zones_payload(conn, {"A-"})["flights"]["routes"]) == {AB}      # a character that is not on the page brings none
+
+
+def test_without_flights_the_page_is_as_before(conn):
+    zones = page_payload.zones_payload(conn, {"A-", "B-"})
+    html = zone_map.render(payload(conn))
+    assert "flights" not in zones and "m-flights" not in html and "mapm_flights" not in html and "mapm_both" not in html and "flight route" not in html
+    conn.execute("DROP TABLE session_flights")
+    conn.execute("DROP TABLE flight_routes")
+    assert page_payload.zones_payload(conn, {"A-", "B-"}) == zones                          # a database from before schema 9
+
+
+def test_the_choice_has_the_order_of_the_addon(conn):
+    with_flights(conn, {AB: 1}, {})
+    html = zone_map.render(payload(conn))
+    assert re.findall(r'id="mapm_(\w+)"( checked)?><label for="mapm_\w+">([^<]*)<', html) == [
+        ("time", " checked", "Time"), ("flights", "", "Flights"), ("both", "", "Time + flights"), ("herb", "", "Herbs")]
+    assert "A line is a flight route" in html
+    german = zone_map.render(payload(conn, "de"))
+    assert ">Fl\u00fcge</label>" in german and ">Zeit + Fl\u00fcge</label>" in german
+
+
+def test_a_route_is_a_line_on_its_map_and_gets_thicker_up_to_a_limit(conn):
+    with_flights(conn, {AB: 2, BA: 1}, {AB: 1})
+    assert drawn(zone_map.render(payload(conn))) == [("Flights: 3", "0.0,0.0 3.0,2.0 6.0,8.0", "3"), ("Flights: 1", "6.0,8.0 0.0,0.0", "2")]
+    with_flights(conn, {AB: 7}, {})
+    importer.import_sessions(conn, {"version": 1, "sessions": {1: {"key": "A-", "start": 3000, "stop": 3100, "flights": {AB: 90}}}})
+    assert drawn(zone_map.render(payload(conn)))[0][2] == "5"
+
+
+def test_the_routes_follow_the_ticked_characters(conn):
+    with_flights(conn, {AB: 2}, {BA: 1})
+    data = payload(conn)
+    view = View(data)
+    for keys, wanted in ((["B-"], ["Flights: 1"]), (["A-"], ["Flights: 2"]), ([], [])):
+        view.select(keys)
+        updates = {u["id"]: u for u in zone_map.handle(data, view, 15, "selection", {})}
+        assert [line[0] for line in drawn(updates["mapdots_1414"]["html"])] == wanted
+    assert updates["mapfig_1414"]["hidden"]
+
+
+def test_a_continent_with_nothing_but_a_flight_is_shown_with_its_picture(conn):
+    with_flights(conn, {"1415:x": 1}, {}, {"1415:x": {"map": 1415, "path": "0,0;10000,10000"}})
+    data = payload(conn)
+    assert set(data["zones"]["maps"]) == {"1414", "1415"}
+    html = zone_map.render(data)
+    assert '<img data-map="1415" alt="">' in html and "Unused" in html and [line[1] for line in drawn(html)] == ["0.0,0.0 8.0,8.0"]
+
+
+def test_flights_alone_are_enough_for_the_block_and_an_unknown_map_has_the_usual_shape(conn):
+    with_flights(conn, {AB: 1}, {})
+    conn.execute("DELETE FROM zone_places")
+    conn.execute("DELETE FROM map_defs")
+    data = payload(conn)
+    assert drawn(zone_map.render(data))[0][1] == "0.0,0.0 250.5,167.0 501.0,668.0"
+    assert zone_map.handle(data, View(data), 15, "selection", {})
+
+
+def test_the_page_shows_the_routes_for_two_choices_and_the_time_below_them():
+    text = (__import__("pathlib").Path(page_payload.__file__).parent.parent / "template.html").read_text(encoding="utf-8")
+    for rule in ("#mapm_flights:checked ~ #mapWrap .m-flights", "#mapm_both:checked ~ #mapWrap .m-flights", "#mapm_both:checked ~ #mapWrap .m-time",
+                 "#mapm_flights:checked ~ #mapKey { display: none; }", "stroke: var(--map-flight)", "--map-flight: #"):
+        assert rule in text
+    assert "#mapm_flights:checked ~ #mapWrap .m-time" not in text

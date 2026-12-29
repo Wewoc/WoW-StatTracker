@@ -8,7 +8,8 @@
 -- StatTrackerSessions (account-wide, in the same file as StatTrackerDB):
 --   version  = 1
 --   sessions = { record, ... }                  oldest first, at most MAX_SESSIONS (1000): the oldest ones are dropped
---   totals = { ["Name-Realm"] = { since = epoch, zones = { [zone] = { time, afk, gather } } } }    the zones of the dropped sessions,
+--   totals = { ["Name-Realm"] = { since = epoch, zones = { [zone] = { time, afk, gather } },
+--     flights = { [route] = how often } or nil } }    the zones and flights of the dropped sessions,
 --     added up per character before a record leaves the list (totals + the records = everything counted); since = start of the oldest
 --     one in the sum; afk is missing when one of the sessions did not know it. The program does not read it (it keeps the sessions itself).
 --   first = { ["Name-Realm"] = { at = epoch, level = N or nil } }    since when a character is tracked, set once and never changed; a
@@ -18,6 +19,8 @@
 --     area = { file, texX, texY, left, top, width, height } or nil (the shape of the zone, Gather.Place) } }, maps = { [continent] = { name, width, height,
 --     tileWidth, tileHeight, tiles = { fileID, ... } } }     where the zones lie on a map and the picture of it, asked from the game once
 --                                                            per login for every zone in zoneNames (Gather.Place), also for older ones
+--   flightRoutes = { [route] = { map = continent, path = "x,y;x,y;..." } }    every route once, the newest way (StatTrackerGather.lua);
+--     routes stay when their sessions are dropped
 -- record =
 --   key = "Name-Realm", start = epoch, stop = epoch,       the session of one login; wall clock, without the character selection screen
 --   afk = seconds flagged AFK (nil: the client cannot tell, never 0 then),
@@ -32,6 +35,8 @@
 --   zones = { [zone] = { time, afk, gather } }                where the time went and what was gathered there, counted by
 --                                                            StatTrackerGather.lua (its header says what a zone and gather are);
 --                                                            the names are in StatTrackerSessions.zoneNames and itemNames
+--   flights = { [route] = how often }                       the complete flights on flight paths, also from StatTrackerGather.lua (missing: none);
+--                                                            the way of every route is once in StatTrackerSessions.flightRoutes
 -- A value that is not known is missing from the record, never 0. Only finite numbers are saved (the program reads this file and stops
 -- on anything else, e.g. inf or nan).
 --
@@ -139,14 +144,27 @@ local function AddZones(into, zones)             -- adds { [zone] = { time, afk,
     end
 end
 
--- Adds the zones of a record to the totals of its character. The new totals of the character are built aside and put in place at the
+local function AddFlights(into, flights)         -- adds { [route] = how often }
+    for route, count in pairs(type(flights) == "table" and flights or {}) do
+        if type(route) == "string" and Finite(count) then into[route] = Sum(into[route], count) end
+    end
+end
+
+-- Adds the zones and flights of a record to the totals of its character. The new totals of the character are built aside and put in place at the
 -- end: an error leaves them as they were.
 local function Fold(record)
-    if type(record.zones) ~= "table" or not next(record.zones) then return end
+    local zones = type(record.zones) == "table" and record.zones or {}
+    local flown = {}
+    AddFlights(flown, record.flights)
+    if not next(zones) and not next(flown) then return end
     local db = StatTrackerSessions
     local old = type(db.totals) == "table" and db.totals[record.key] or nil
     local char = (type(old) == "table" and type(old.zones) == "table") and Plain(old) or { zones = {} }
-    AddZones(char.zones, record.zones)
+    AddZones(char.zones, zones)
+    if next(flown) then
+        char.flights = type(char.flights) == "table" and char.flights or {}
+        AddFlights(char.flights, flown)
+    end
     char.since = Finite(char.since) and math.min(char.since, record.start) or record.start
     if type(db.totals) ~= "table" then db.totals = {} end
     db.totals[record.key] = char
@@ -254,7 +272,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------- the record
 
-local function AddNames(field, known)           -- the names of zones and items, each kept once
+local function AddNames(field, known)           -- the names of zones and items and the ways of the routes, each kept once
     if type(known) ~= "table" then return end
     local db = StatTrackerSessions
     if type(db[field]) ~= "table" then db[field] = {} end
@@ -279,6 +297,18 @@ local function Zones(s, was)
         end
     end
     return type(was.zones) == "table" and was.zones or nil
+end
+
+-- The flights for the record: the counters of StatTrackerGather.lua, else what the record had. Like the zones they must never cost the record.
+local function Flights(s, was)
+    local gather = ns.Gather
+    if type(gather) == "table" and Have(gather.Flights) then
+        local ok, flights, ways = pcall(gather.Flights, s.key, s.start)
+        if ok and type(flights) == "table" and type(ways) == "table" and not NonFinite(flights) and not NonFinite(ways) then
+            return flights, ways
+        end
+    end
+    return type(was.flights) == "table" and was.flights or nil
 end
 
 -- For the details window (read only): the zones of a character, of the session `start` or of everything counted (all = true: the totals
@@ -308,6 +338,31 @@ function Sessions.Overview(key, start, all)
             if type(from) == "table" then
                 for id, name in pairs(from) do pair[1][id] = name end
             end
+        end
+    end
+    return out
+end
+
+-- For the map window (read only): the flights of a character, of the session `start` or of everything counted (all = true, like Overview):
+-- { [route] = { count, map, path } }; a route whose way is not known is left out.
+function Sessions.Flown(key, start, all)
+    if not ready or frozen or type(StatTrackerSessions) ~= "table" then return {} end
+    local db = StatTrackerSessions
+    local flown, out = {}, {}
+    if all then
+        local total = type(db.totals) == "table" and db.totals[key] or nil
+        if type(total) == "table" then AddFlights(flown, total.flights) end
+        for _, record in ipairs(db.sessions) do
+            if record.key == key and record.start ~= start then AddFlights(flown, record.flights) end
+        end
+    end
+    local now, ways = Flights({ key = key, start = start }, Find(key, start) or {})
+    AddFlights(flown, now)
+    local saved = type(db.flightRoutes) == "table" and db.flightRoutes or {}
+    for route, count in pairs(flown) do
+        local way = ways and ways[route] or saved[route]
+        if type(way) == "table" and Finite(way.map) and type(way.path) == "string" then
+            out[route] = { count = count, map = way.map, path = way.path }
         end
     end
     return out
@@ -393,10 +448,13 @@ local function Store(b, s, startStats, startMoney)
     end
     record.stats = stats
     record.zones = zones
+    local flights, ways = Flights(s, was)
+    record.flights = flights
     if NonFinite(record) then return false end
 
     AddNames("zoneNames", zoneNames)
     AddNames("itemNames", itemNames)
+    AddNames("flightRoutes", ways)
     local list = StatTrackerSessions.sessions
     if old then
         list[index] = record

@@ -2,7 +2,7 @@
 -- Copyright (C) 2026 Wewoc (github.com/wewoc)
 -- StatTrackerDetails.lua (Retail and WoW Forever)
 -- The details window of the logged-in character, opened by the button "Details" of the live window: one row per zone with the time there,
--- the AFK time and the pieces gathered per kind, and the sum of all zones on top. "Session" shows this session, "Total" everything counted
+-- the AFK time and the pieces gathered per kind, and the sum of all zones on top. One button names what is shown and switches: "Session" is this session, "Total" everything counted
 -- (Sessions.Overview: the totals of dropped sessions plus the saved ones). It reads nothing from the game and changes no counted data;
 -- only its position is kept in StatTrackerUI.settings.details = { point, rel, x, y }.
 --   * a column only for a kind that was gathered; "-" is nothing there or (AFK) not known;
@@ -17,7 +17,7 @@ ns.Details = Details
 
 local MAX_ROWS = 14                       -- zones shown at once
 local ROW_H = 16
-local TOP = 90                            -- title, the two buttons, the head of the table and the sum
+local TOP = 90                            -- title, the button, the head of the table and the sum
 local BOTTOM = 26                         -- the footer
 local NAME_W, TIME_W, KIND_W = 150, 62, 70
 local MIN_W = 340
@@ -211,8 +211,7 @@ local function Render()
         end
     end
     win.foot:SetText(foot)
-    Try(win.sessionButton, all and "Enable" or "Disable")            -- the button of what is shown is greyed
-    Try(win.totalButton, all and "Disable" or "Enable")
+    win.viewButton:SetText(all and Tr("Gesamt", "Total") or Tr("Sitzung", "Session"))
     win:SetHeight(TOP + math.max(shown, 1) * ROW_H + BOTTOM)
 end
 
@@ -244,8 +243,8 @@ local function Button(text, x, width, onClick)
     return b
 end
 
-local function Show(total)
-    all, offset = total, 0
+local function SwitchView()               -- this session or everything counted
+    all, offset = not all, 0
     SafeRender()
 end
 
@@ -282,8 +281,7 @@ local function Build()
     f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
     f.close:SetScript("OnClick", function() Details.Close() end)
-    f.sessionButton = Button(Tr("Sitzung", "Session"), 10, 90, function() Show(false) end)
-    f.totalButton = Button(Tr("Gesamt", "Total"), 104, 90, function() Show(true) end)
+    f.viewButton = Button(Tr("Sitzung", "Session"), 10, 90, SwitchView)
     f.head = Line(-54)
     f.sum = Line(-72)
     f.foot = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
