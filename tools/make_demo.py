@@ -473,7 +473,7 @@ def _route(flight):
 
 def _flights_of(n, r):
     """The invented `flights` of one session: {route: count}, empty for some. A generator of its own, as in _zones_of."""
-    rng = random.Random(f"flights:{n}:{r['start']}")
+    rng = random.Random(f"flights:{n}:{datetime.fromtimestamp(r['start'])}")          # the local time: the same in every time zone
     flights = {}
     for flight in rng.choices(DEMO_FLIGHTS, FLIGHT_WEIGHTS, k=rng.choice((0, 0, 0, 1))):
         flights[_route(flight)] = flights.get(_route(flight), 0) + 1
