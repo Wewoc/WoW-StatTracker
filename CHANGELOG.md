@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- New: the block **Map** shows your **flight routes** as lines on the continents, thicker the more often they were flown: alone (**Flights**) or over the time (**Time + flights**), for the ticked characters.
+- New: a block **Time played by class** below the groups: the total played time of the ticked characters as a heatmap, class against race, faction or realm, with the sums.
+- New: the READMEs start with an animated picture of the pages.
+- Note: flight routes need addon 0.6.0 and are recorded from then on; earlier flights cannot be added.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
+
 ## 0.4.0
 
 - New: a block **Zones** on the statistics page: per zone the time there, the time away from the keyboard and what was gathered (herbs, ore, leather, fish, disenchanting), for the ticked characters.

@@ -19,7 +19,7 @@
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23121212'/%3E%3Cpath d='M12 48V30h8v18zm16 0V16h8v32zm16 0V24h8v24z' fill='%23f4c430'/%3E%3C/svg%3E">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "StatTracker", "description": "Free World of Warcraft addon and Windows tool: character stats, time per zone, herbs and ore gathered, gold per hour and a heat map of where you were.", "url": "https://wewoc.github.io/WoW-StatTracker/", "applicationCategory": "GameApplication", "operatingSystem": "Windows 10, Windows 11", "softwareVersion": "0.4.0", "inLanguage": "en", "downloadUrl": "https://github.com/Wewoc/WoW-StatTracker/releases/latest", "image": "https://wewoc.github.io/WoW-StatTracker/images/stats-en.png", "isAccessibleForFree": true, "license": "https://github.com/Wewoc/WoW-StatTracker/blob/main/LICENSE", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": {"@type": "Person", "name": "Wewoc"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "StatTracker", "description": "Free World of Warcraft addon and Windows tool: character stats, time per zone, herbs and ore gathered, gold per hour and a heat map of where you were.", "url": "https://wewoc.github.io/WoW-StatTracker/", "applicationCategory": "GameApplication", "operatingSystem": "Windows 10, Windows 11", "softwareVersion": "0.5.0", "inLanguage": "en", "downloadUrl": "https://github.com/Wewoc/WoW-StatTracker/releases/latest", "image": "https://wewoc.github.io/WoW-StatTracker/images/stats-en.png", "isAccessibleForFree": true, "license": "https://github.com/Wewoc/WoW-StatTracker/blob/main/LICENSE", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": {"@type": "Person", "name": "Wewoc"}}</script>
 <style>
   :root { --bg:#121212; --panel:#1b1b1b; --line:#2e2e2e; --fg:#e0e0e0; --dim:#9a9a9a; --gold:#f4c430; --best:#5dd16b; --link:#7ab7ff; }
   * { box-sizing: border-box; }
@@ -92,7 +92,7 @@
       <a class="btn primary" href="https://github.com/Wewoc/WoW-StatTracker/releases/latest">Download for Windows</a>
       <a class="btn ghost" href="https://www.curseforge.com/wow/addons/stattracker">Get the addon on CurseForge</a>
     </div>
-    <img class="shot" src="images/stats-en.png" width="1920" height="1140" alt="StatTracker page comparing five WoW characters: five Top 5 tiles and a table with the best value of each row highlighted">
+    <img class="shot" src="images/stats-en.png" width="1920" height="2010" alt="StatTracker page comparing five WoW characters: five Top 5 tiles and a table with the best value of each row highlighted">
     <p class="note">All screenshots show invented demo data - made-up characters, realms and numbers. Only the item pictures and the maps in them are the game's own (© Blizzard Entertainment).</p>
   </div>
 
@@ -106,7 +106,7 @@
         <div class="card"><h3>Time per zone and gathering</h3>
           <p>How long you were in each zone, with the AFK time in it, and what you gathered there: herbs, ore, leather, fish and disenchanted materials. The button <em>Details</em> lists it for this session or in total.</p></div>
         <div class="card"><h3>Map of where you were</h3>
-          <p>The button <em>Map</em> opens the continents in grey with your zones lit up from yellow (little) to red (much), by time or by what you gathered.</p></div>
+          <p>The button <em>Map</em> opens the continents in grey with your zones lit up from yellow (little) to red (much), by time or by what you gathered, and your flight routes as lines.</p></div>
       </div>
       <div class="shots">
         <figure class="live">
@@ -118,7 +118,7 @@
           <figcaption>The details of all zones. Illustration with invented demo values, not a screenshot of the game.</figcaption>
         </figure>
         <figure class="map">
-          <img class="shot" loading="lazy" src="images/addonmap-en.png" width="1554" height="1172" alt="Map window of the addon: a grey WoW continent with the visited zones lit from orange to red">
+          <img class="shot" loading="lazy" src="images/addonmap-en.png" width="1554" height="1172" alt="Map window of the addon: a grey WoW continent with the visited zones lit from orange to red and flight routes as blue lines">
           <figcaption>The map in game, in its dark look. Illustration with invented demo values, not a screenshot of the game. Map © Blizzard Entertainment.</figcaption>
         </figure>
       </div>
@@ -133,7 +133,7 @@
         <div class="card"><h3>Compare characters</h3>
           <p>All your characters side by side: search, filter by category, show only differences, sort, and see the best value of each row.</p></div>
         <div class="card"><h3>Zones and heat map</h3>
-          <p>A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red.</p></div>
+          <p>A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red and your flight routes.</p></div>
         <div class="card"><h3>Gold, kills and deaths per hour</h3>
           <p>Rates per hour played for each character and as a total, and what was added since an earlier scan. If a number cannot be worked out, the page says why.</p></div>
         <div class="card"><h3>Play time and sessions</h3>
@@ -141,25 +141,25 @@
         <div class="card"><h3>History charts and equipment</h3>
           <p>A page per character: statistics, item level and gold balance over time, and the equipment of every scan compared with the one before.</p></div>
         <div class="card"><h3>Top 5, groups and Excel</h3>
-          <p>Five tiles of your choice, groups by class, race, faction or realm, and an Excel export.</p></div>
+          <p>Five tiles of your choice, groups by class, race, faction or realm, the played time by class as a heatmap, and an Excel export.</p></div>
         <div class="card"><h3>Your data stays with you</h3>
           <p>Every scan is kept in a local database. No account, no cloud. Characters can be left out or deleted.</p></div>
       </div>
       <div class="shots">
         <figure>
-          <img class="shot" loading="lazy" src="images/map-en.png" width="1872" height="820" alt="Heat map of World of Warcraft zones: two continents, the visited zones colored from yellow to red by time">
-          <figcaption>Where you were and for how long, or where you gathered how much. Map © Blizzard Entertainment.</figcaption>
+          <img class="shot" loading="lazy" src="images/map-en.png" width="1872" height="820" alt="Heat map of World of Warcraft zones: two continents, the visited zones colored from yellow to red by time, with flight routes">
+          <figcaption>Where you were and for how long, which routes you flew, or where you gathered how much. Map © Blizzard Entertainment.</figcaption>
         </figure>
         <figure>
-          <img class="shot" loading="lazy" src="images/zones-en.png" width="1920" height="1140" alt="Table of zones with time, AFK time and gathered herbs, ore, leather and fish">
+          <img class="shot" loading="lazy" src="images/zones-en.png" width="1872" height="760" alt="Table of zones with time, AFK time and gathered herbs, ore, leather and fish">
           <figcaption>Time and gathering per zone.</figcaption>
         </figure>
         <figure>
-          <img class="shot" loading="lazy" src="images/compare-en.png" width="1920" height="1140" alt="The stats page with one character deselected and the table sorted by a character">
+          <img class="shot" loading="lazy" src="images/compare-en.png" width="1920" height="1390" alt="The stats page with one character deselected and the table sorted by a character">
           <figcaption>Compare your characters; the best value of each row is green.</figcaption>
         </figure>
         <figure>
-          <img class="shot" loading="lazy" src="images/groups-en.png" width="1920" height="1200" alt="Groups block: characters grouped by faction with level, played time and rates per hour">
+          <img class="shot" loading="lazy" src="images/groups-en.png" width="1920" height="1710" alt="Groups block: characters grouped by faction with level, played time and rates per hour">
           <figcaption>Groups by class, race, faction or realm.</figcaption>
         </figure>
         <figure>
