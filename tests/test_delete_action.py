@@ -9,7 +9,7 @@ import pytest
 
 from app import actions, stat_parser
 from game import wow_install
-from pages import outputs, stat_history
+from pages import move_map, outputs, stat_history
 from store import db_backup
 from test_char_delete import A, B, counts, scans_of
 from test_char_rules_pipeline import data_of
@@ -186,3 +186,20 @@ def test_the_function_makes_the_page_with_rebuild_outputs_and_not_with_an_import
     monkeypatch.setattr(actions.outputs, "rebuild_outputs", lambda *a, **k: seen.append((a, k)) or real(*a, **k))
     actions.delete_chars("_retail_", [A], [], [])
     assert len(seen) == 1 and seen[0][0][0] == db and seen[0][1] == {"top5": [], "rules": []}
+
+
+def test_movement_goes_from_the_file_to_the_database_and_leaves_with_the_character(instance):
+    db, page = make(instance)
+    lua = instance / "StatTracker.lua"
+    moves = ", ".join(f'["{key}"] = {{ ["m1440:200x133"] = {{ ["foot"] = "100,66,7" }} }}' for key in (A, B))
+    lua.write_text(lua.read_text(encoding="utf-8") + f'\nStatTrackerMoves = {{ version = 1, source = "1794501092-000042", chars = {{ {moves} }} }}',
+                   encoding="utf-8")
+    stat_parser.main(["--input", str(lua), "--db", str(db), "--output", str(page)])
+    pages = move_map.folder(page)
+    assert (pages / "index.html").is_file() and A in (pages / "zone-m1440.html").read_text(encoding="utf-8")
+    zones = wow_install.icons_dir("_retail_").parent / "maps" / f"zones-{page.stem}"
+    zones.mkdir(parents=True, exist_ok=True)
+    (zones / "tile-7.png").write_bytes(b"x")
+    ok, output, gone = actions.delete_chars("_retail_", [A])
+    assert ok and gone == [A], output
+    assert not (zones / "tile-7.png").exists() and A not in (pages / "zone-m1440.html").read_text(encoding="utf-8")

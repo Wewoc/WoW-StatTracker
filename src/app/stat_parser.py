@@ -119,6 +119,25 @@ def session_lines(result):
     return lines
 
 
+def moves_lines(result):
+    """The lines about the movement for the output of the import (none when the file has no movement or nothing to say)."""
+    if result.status == "too_new":
+        return [t("parse_warn_moves_too_new", found=result.detail, known=importer.MOVES_VERSION)]
+    if result.status == "invalid":
+        return [t("parse_warn_moves_invalid")]
+    if result.status == "error":
+        return [t("parse_warn_moves_failed", error=result.detail)]
+    lines = []
+    if result.status == "ok":
+        if result.new or result.updated or result.unchanged:
+            lines.append(t("parse_out_moves", new=result.new, updated=result.updated, unchanged=result.unchanged))
+        if result.skipped:
+            lines.append(t("parse_warn_moves_skipped", count=result.skipped))
+        if result.unknown:
+            lines.append(t("parse_note_moves_no_scan", keys=", ".join(result.unknown)))
+    return lines
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--input", help="path to StatTracker.lua (SavedVariables)")
@@ -165,6 +184,7 @@ def main(argv=None):
         before = importer.last_scan_times(conn)
         new, skipped, changed = importer.import_data(conn, parsed["StatTrackerDB"], skip, aliases)
         sessions = importer.import_sessions(conn, parsed.get("StatTrackerSessions"), skip, aliases)      # the play sessions: an extra, after the scans
+        moves = importer.import_moves(conn, parsed.get("StatTrackerMoves"), skip, aliases)             # the movement: another extra
         changed = list(dict.fromkeys([*changed, *folds.values(), *sessions.touched]))     # the page of a character that got older scans or a new session is written again
         fixed = importer.refresh_numbers(conn)
         payload, lines = outputs.build_outputs(conn, a.output, changed, a.history_dir, a.icons_dir, a.game_dir, a.product, top5=tiles, rules=rules)
@@ -174,7 +194,7 @@ def main(argv=None):
 
     print(t("parse_out_source", path=src))
     print(t("parse_out_scans", new=new, skipped=skipped))
-    for line in session_lines(sessions):
+    for line in session_lines(sessions) + moves_lines(moves):
         print(line)
     if fixed:
         print(t("parse_out_numbers", count=fixed))

@@ -115,7 +115,8 @@ The picture of the in-game live window, `live-en.png` / `live-de.png`, is an **i
 the faked game API of `tests/test_live_lua.py` with invented values of the demo character (a login, a played-time answer, 47 minutes of play), takes the rows from `Live.WindowLines`
 and paints them with Qt on a plain background (it needs `lupa` and PyQt6, so use the build venv). The words and numbers are the addon's, the look (frame, font, corner) is not the game's.
 The same run draws `details-*.png` (the details window) and, with `--demo <demo folder>` (made with `--maps-from-game`), `addonmap-*.png` (the map
-window). The captions and alt texts must say "illustration". Copy the pictures to `docs/images/`.
+window) and `movement-*.png` (the map window showing the movement in one zone). The same demo run writes the pages of the movement map into
+`<demo folder>/<lang>/stats_map/`; their pictures for the CurseForge gallery are taken like the others at 1280 x 960 and scale 1.5. The captions and alt texts must say "illustration". Copy the pictures to `docs/images/`.
 
 For the history page add `--snapshots 12`: every character then gets 12 scans three days apart (the
 last one is exactly the single scan of the default run, so the pictures above stay the same), the
@@ -136,13 +137,13 @@ page). In PowerShell, Edge returns before it has written the file unless its out
 ## Layout
 
 ```
-src/            start.py (entry script), the files the program bundles (template.html, history.html, updater_helper.ps1,
+src/            start.py (entry script), the files the program bundles (template.html, history.html, movemap.html, updater_helper.ps1,
                 plotly.min.js, CascLib.dll) and the application code in folders (Python packages):
   src/core/     names and version (app_info), folders (paths), settings (config), texts (i18n), colour schemes (theme), updater
   src/game/     the WoW installation and its files: wow_install, wow_icons, map_art, blp_decode, casclib_asset
   src/store/    the statistics database: lua_reader, stat_values, db_schema, importer, db_backup
   src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, played_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
-  src/pages/    page_payload, outputs, stat_history, plotly_asset (what is shown and the files written);
+  src/pages/    page_payload, outputs, stat_history, move_map, plotly_asset (what is shown and the files written);
                 blocks/ (the blocks of the stats page, one module each, and layout.py: which block fills which numbered place of the page)
   src/export/   export_xlsx
   src/app/      main_window, dialogs, qt_style, qwebengine_hardening, actions, page_bridge, suggest_list, stat_parser (the window, the bridge to the page, the order of the steps)
@@ -164,7 +165,7 @@ data/                                                    (yours - never touched)
 ## Conventions
 
 - Imports go one way: `core` and `rules` stand alone, `store` and `game` use `core`, `pages` uses those, `export` uses `core` and `store`, `app` may use all. `tests/test_architecture.py` checks it (folders, no cycle, no import inside a function). A new module goes into the folder where its job is.
-- The colours of the generated pages are CSS variables (`:root` in `src/template.html` and `src/history.html`); the program window sets them to the chosen colour scheme (`src/core/theme.py`), a page opened without the window keeps its original colours (`theme.PAGE_ORIGINAL`). `tests/test_theme.py` checks that no colour is written into the CSS or the script.
+- The colours of the generated pages are CSS variables (`:root` in `src/template.html`, `src/history.html` and `src/movemap.html`); the program window sets them to the chosen colour scheme (`src/core/theme.py`), a page opened without the window keeps its original colours (`theme.PAGE_ORIGINAL`). `tests/test_theme.py` checks that no colour is written into the CSS or the script.
 - Files carry the SPDX header (`GPL-3.0-or-later`) and the copyright line.
 - Interface text lives in `src/core/i18n.py` (`de`/`en`); `tests/test_i18n.py` checks that every key used in code exists and both languages carry the same placeholders.
 - `updater_helper.ps1` must stay plain ASCII (a test checks it).

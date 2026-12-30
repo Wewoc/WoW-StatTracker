@@ -19,6 +19,8 @@ locks the controls of a page without the program is left out of these copies (th
   shot-zones.html    the Zones block opened (invented time in zones and invented gathering)
   shot-map.html      the Map block opened with the time and the invented flight routes; with --maps-from-game WOW_FOLDER it shows the game's continents, else circles on an empty ground
   shot-recent.html   the block "Added lately" opened (only with --snapshots: it compares two scans)
+The movement map lies beside the page, in stats_map/ (index.html and one page per walked zone, from invented walks, DEMO_WALKS); with
+--maps-from-game it shows the continent and the minimap of the game.
 The pictures of the program window (Settings and Top 5 tab) are made from this output by tools/make_window_shots.py.
 
 With --snapshots N (N > 1) every character gets N scans, three days apart, the last one being
@@ -512,20 +514,91 @@ def _zones_of(n, r):
     return zones
 
 
+# Invented movement (StatTrackerMoves, addon 0.6.1) for the pictures of the movement map. The walks are made up; the numbers of the zones are the game's:
+# zones walked in that no session names: id: (English, German name, continent, rect on it, outline file id)
+MOVE_PLACES = {"m1442": ("Stonetalon Mountains", "Steinkrallengebirge", 1414, (0.3756, 0.5083, 0.4029, 0.5356), 137163),
+               "m1444": ("Feralas", "Feralas", 1414, (0.3159, 0.5048, 0.6182, 0.8071), 137141)}
+# zone id: (file data ids of its 12 tiles, its place in the world (instance, north, south, west, east) for the minimap or None for the painted
+# map, the discovered parts of a painted map as (x, y, width, height, file data id))
+MOVE_ART = {
+    "m1413": ((8095987, 8095991, 8095992, 8095993, 8095994, 8095995, 8095996, 8095997, 8095998, 8095988, 8095989, 8095990), None,
+              ((507, 294, 128, 128, 8096010), (555, 0, 128, 128, 8096000), (419, 63, 128, 128, 8096003), (556, 189, 128, 128, 8096011),
+               (498, 119, 256, 128, 8096021), (492, 63, 128, 128, 8096006), (564, 52, 128, 256, 8096004), (341, 537, 128, 128, 8096013),
+               (355, 402, 256, 256, 8096005), (340, 234, 256, 256, 8095985), (335, 462, 256, 128, 8095999), (431, 118, 256, 256, 8096015),
+               (384, 115, 128, 128, 8096017), (412, 0, 128, 128, 8096019), (456, 0, 256, 128, 8096020), (306, 130, 128, 128, 8096007),
+               (317, 29, 256, 256, 8096016), (527, 307, 256, 128, 8096009), (365, 350, 256, 128, 8096002), (365, 177, 256, 256, 8096008),
+               (581, 247, 128, 128, 8096018), (481, 211, 256, 128, 8096014), (431, 479, 128, 128, 8095986))),
+    "m1444": ((8078747, 8078751, 8078752, 8078753, 8078754, 8078755, 8078756, 8078757, 8078758, 8078748, 8078749, 8078750),
+              (1, -2366.67, -7000.0, 5441.67, -1508.33), ()),
+}
+# (character, zone, way of the addon, the places walked in 1/1000 of the zone, how often)
+DEMO_WALKS = (
+    ("Mirella-Dawnspire", "m1444", "mount", ((760, 430), (690, 460), (610, 440), (540, 470), (470, 450), (390, 500), (310, 470)), 6),
+    ("Mirella-Dawnspire", "m1444", "foot", ((540, 470), (560, 530), (530, 580), (480, 560), (500, 500)), 3),
+    ("Thalrin-Sunhaven", "m1444", "mount", ((540, 470), (545, 560), (575, 650), (550, 740), (560, 830)), 4),
+    ("Selwyn-Moonvale", "m1444", "form3", ((310, 470), (330, 380), (400, 330), (480, 300), (560, 340), (610, 440)), 2),
+    ("Selwyn-Moonvale", "m1444", "form5", ((740, 420), (770, 360), (810, 340), (840, 390), (800, 440), (760, 430)), 3),
+    ("Selwyn-Moonvale", "m1444", "foot", ((760, 430), (770, 480), (735, 500)), 4),
+    ("Selwyn-Moonvale", "m1444", "form1", ((575, 650), (640, 680), (690, 640), (720, 690)), 1),
+    ("Mirella-Dawnspire", "m1413", "mount", ((520, 130), (510, 250), (515, 330), (500, 450), (450, 550), (440, 690), (430, 820)), 5),
+    ("Mirella-Dawnspire", "m1413", "mount", ((510, 250), (580, 320), (630, 370)), 2),
+    ("Mirella-Dawnspire", "m1413", "foot", ((500, 450), (560, 470), (580, 540), (520, 560), (450, 550)), 1),
+    ("Thalrin-Sunhaven", "m1413", "mount", ((515, 300), (580, 320), (630, 370)), 6),
+    ("Selwyn-Moonvale", "m1413", "form3", ((510, 250), (440, 230), (400, 180), (430, 120), (520, 130)), 2),
+    ("Selwyn-Moonvale", "m1413", "foot", ((500, 450), (560, 470), (580, 540), (520, 560), (450, 550)), 2),
+)
+GRID, ROWS = 200, 133
+
+
+def _walk_cells(places):
+    """The cells ((column, row), in order, each once) along a smooth way through `places`."""
+    points = [tuple(int(n) for n in spot.split(",")) for spot in _way(places, 12).split(";")]
+    cells = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        for s in range(8):
+            cell = (int((x0 + (x1 - x0) * s / 8) / 1000 * GRID), int((y0 + (y1 - y0) * s / 8) / 1000 * ROWS))
+            if cell not in cells:
+                cells.append(cell)
+    return cells
+
+
+def _moves_lines():
+    """The variable StatTrackerMoves. The walks are not tied to a snapshot: every file of a run holds the same."""
+    chars = {}
+    for key, zone, way, places, times in DEMO_WALKS:
+        cells = chars.setdefault(key, {}).setdefault(f"{zone}:{GRID}x{ROWS}", {}).setdefault(way, {})
+        for cell in _walk_cells(places):
+            cells[cell] = cells.get(cell, 0) + times
+    out = ["StatTrackerMoves = {", '\t["version"] = 1,', '\t["source"] = "demo",', '\t["chars"] = {']
+    for key, zones in chars.items():
+        text = {zone: {way: ";".join(f"{c},{r},{n}" for (c, r), n in cells.items()) for way, cells in ways.items()}
+                for zone, ways in zones.items()}
+        out.append(f"\t\t[{_lua_str(key)}] = {_lua_value(text)},")
+    out += ["\t},", '\t["art"] = {']
+    for zone, (tiles, world, parts) in MOVE_ART.items():
+        art = {"width": 1002, "height": 668, "tileWidth": 256, "tileHeight": 256, "tiles": list(tiles)}
+        if world:
+            art["world"] = dict(zip(("instance", "north", "south", "west", "east"), world))
+        if parts:
+            art["explored"] = {f"{x}:{y}:{w}:{h}": {"x": x, "y": y, "w": w, "h": h, "files": [f]} for x, y, w, h, f in parts}
+        out.append(f"\t\t[{_lua_str(zone)}] = {_lua_value(art)},")
+    return out + ["\t},", "}"]
+
+
 def _zone_variables(records, i):
     """zoneNames, itemNames, zonePlaces, maps and flightRoutes of the addon for `records`, in language i."""
-    used = sorted({z for r in records for z in r["zones"]})
+    used = sorted({z for r in records for z in r["zones"]} | {walk[1] for walk in DEMO_WALKS})
     items = sorted((item, names[i]) for kind in DEMO_ITEMS.values() for item, *names in kind)
     places = {}
     for zone in used:
-        _en, _de, map_id, rect, file_id, _kinds = DEMO_ZONES[zone]
+        _en, _de, map_id, rect, file_id = (DEMO_ZONES.get(zone) or MOVE_PLACES[zone])[:5]
         places[zone] = {"map": map_id, "rect": list(rect)}
         if file_id:
             places[zone]["area"] = {"file": file_id, "texX": 1, "texY": 0.666667, "left": rect[0], "top": rect[2],
                                     "width": round(rect[1] - rect[0], 4), "height": round(rect[3] - rect[2], 4)}
     maps = {map_id: {"name": names[i], "width": 1002, "height": 668, "tileWidth": 256, "tileHeight": 256, "tiles": list(tiles)}
             for map_id, (names, tiles) in DEMO_MAPS.items()}
-    tables = (("zoneNames", {z: DEMO_ZONES[z][i] for z in used}), ("itemNames", dict(items)), ("zonePlaces", places), ("maps", maps),
+    tables = (("zoneNames", {z: (DEMO_ZONES.get(z) or MOVE_PLACES[z])[i] for z in used}), ("itemNames", dict(items)), ("zonePlaces", places), ("maps", maps),
               ("flightRoutes", {_route(f): {"map": f[0], "path": _way(f[1])} for f in DEMO_FLIGHTS}))
     out = []
     for name, table in tables:
@@ -599,7 +672,7 @@ def build_lua(lang, k=None, snapshots=1):
                 *_gear_lines(c, i, snapshots - 1 - k),
                 *_rep_lines(n),
                 "\t\t},"]
-    out += ["\t},", "}", *_session_lines(k, snapshots, i), ""]
+    out += ["\t},", "}", *_session_lines(k, snapshots, i), *_moves_lines(), ""]
     return "\n".join(out)
 
 

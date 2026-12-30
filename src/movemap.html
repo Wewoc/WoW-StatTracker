@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Wewoc (github.com/wewoc) -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StatTracker</title>
+<style>
+  :root {
+    --heat-low: #ffec5a; --heat-mid: #ff8c14; --heat-high: #c81414; --heat-edge: #2a1000; --cold-low: #b8fff6; --cold-mid: #22d3ee; --cold-high: #2563eb; --violet-low: #ffc4f2; --violet-mid: #f43fcf; --violet-high: #8b1fd6; --map-flight: #73ccff; --bg:#121212; --panel:#1b1b1b; --line:#2e2e2e; --fg:#e0e0e0; --dim:#8a8a8a; --gold:#f4c430;
+          --field:#101010; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, Arial, sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 16px; }
+  h1 { color: var(--gold); margin: 0 0 8px; font-size: 1.4rem; }
+  a { color: var(--gold); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; background: var(--panel);
+         border: 1px solid var(--line); padding: 10px 12px; border-radius: 6px; margin-bottom: 8px; }
+  label { font-size: .85rem; }
+  select { background: var(--field); color: var(--fg); border: 1px solid var(--line); padding: 6px 8px; border-radius: 4px; font-size: .9rem; }
+  button { background: var(--field); color: var(--fg); border: 1px solid var(--line); padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+  button.on { border-color: var(--gold); color: var(--gold); }
+  .box { position: relative; max-width: 1002px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .box img, .box svg, .box canvas { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
+  #view { position: absolute; inset: 0; transform-origin: 0 0; }
+  .box.zoomed { cursor: grab; touch-action: none; }
+  .box.zoomed:active { cursor: grabbing; }
+  #cells { image-rendering: pixelated; }
+  #tiles { position: absolute; inset: 0; }
+  .box #tiles img { position: absolute; }
+  .zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; }
+  .zoom button { min-width: 30px; }
+  .box.continent img { filter: grayscale(1); }
+  .box .zone { stroke: var(--heat-edge); stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
+  .box a:hover .zone { stroke: var(--fg); stroke-width: 2px; }
+  .box polyline { fill: none; stroke: var(--map-flight); stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .key { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--dim); font-size: .8rem; }
+  .key i { width: 220px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--heat-low), var(--heat-mid), var(--heat-high)); }
+  .note { color: var(--dim); font-size: .8rem; margin: 6px 0; }
+  ul { padding-left: 18px; font-size: .9rem; }
+  .cols { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; }
+  .cols > .main { flex: 1 1 620px; max-width: 1002px; min-width: 0; }
+  .shares { flex: 0 1 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: .9rem; }
+  .shares .head { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 6px; font-size: 1rem; }
+  .shares .head b { white-space: nowrap; }
+  .shares tr.meter td { padding: 0 0 5px; }
+  .shares tr.meter div { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .shares tr.meter i { display: block; height: 100%; background: var(--gold); }
+  .shares table { width: 100%; border-collapse: collapse; }
+  .shares td { padding: 2px 0; white-space: nowrap; }
+  .shares td + td { text-align: right; padding-left: 10px; }
+  .shares tr.group td { font-weight: bold; color: var(--gold); }
+  .shares tr.part td:first-child { padding-left: 14px; }
+  .shares tr button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; }
+  .shares tr button:hover { text-decoration: underline; }
+  .shares tr.on button { color: var(--gold); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<p><a id="back"></a></p>
+<h1 id="title"></h1>
+<div class="bar">
+  <label id="continentLabel"><span></span> <select id="continent"></select></label>
+  <label><span id="charText"></span> <select id="char"></select></label>
+  <label><span id="wayText"></span> <select id="way"></select></label>
+  <span><span id="strengthText"></span> <button type="button" data-s="1">1</button> <button type="button" data-s="2">2</button> <button type="button" data-s="3">3</button></span>
+</div>
+<div class="note" id="sum"></div>
+<div class="cols">
+<div class="main">
+<div class="box" id="box">
+  <div id="view"><img id="picture" alt="" draggable="false"><div id="tiles"></div><svg id="shapes" preserveAspectRatio="none" hidden></svg><canvas id="cells" hidden></canvas></div>
+  <div class="zoom" id="zoom" hidden><button type="button" id="zoomIn">+</button><button type="button" id="zoomOut">−</button><button type="button" id="zoomReset">1:1</button></div>
+</div>
+<div class="key"><span id="less"></span><i></i><span id="more"></span></div>
+</div>
+<div class="shares" id="shares" hidden><div class="head"><span id="shareTitle"></span><b id="shareTotal"></b></div><table id="shareRows"></table><div class="note" id="flown"></div></div>
+</div>
+<ul id="list"></ul>
+<div class="note" id="note"></div>
+<script>
+"use strict";
+const DATA = /*__DATA__*/null;
+const STRENGTH = {1: 0.4, 2: 0.55, 3: 0.7}, FAINT = 0.35, SVG = "http://www.w3.org/2000/svg";
+const UI = DATA.ui || {};
+const $ = id => document.getElementById(id);
+const state = {c: "", w: "", s: "2", k: ""};
+
+function readHash() {
+  const given = new URLSearchParams(location.hash.slice(1));
+  for (const name of Object.keys(state)) if (given.get(name) !== null) state[name] = given.get(name);
+  if (!DATA.chars.some(c => c.key === state.c)) state.c = "";
+  if (!DATA.ways.includes(state.w)) state.w = "";
+  if (!STRENGTH[state.s]) state.s = "2";
+}
+const hash = () => "#" + new URLSearchParams(state).toString();
+
+function duration(seconds) {
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;
+  const text = h ? UI.sessions_hm : m ? UI.sessions_ms : UI.sessions_s;
+  return text.replace("{h}", h).replace("{m}", m).replace("{s}", s);
+}
+
+// {way: value} of the chosen characters and the chosen way, added up with `add`
+function chosen(byChar, add) {
+  for (const [key, ways] of Object.entries(byChar)) {
+    if (state.c && key !== state.c) continue;
+    for (const [way, value] of Object.entries(ways)) if (!state.w || way === state.w) add(value);
+  }
+}
+
+const RAMPS = ["heat", "cold", "violet"];
+function rgb(name) {
+  const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+}
+function apart(a, b) {       // how different two colors look (weighted like the eye)
+  const red = (a[0] + b[0]) / 2, [dr, dg, db] = [0, 1, 2].map(i => a[i] - b[i]);
+  return Math.sqrt((2 + red / 256) * dr * dr + 4 * dg * dg + (2 + (255 - red) / 256) * db * db);
+}
+
+// the ramp that stands out most against the ground around these cells; the warm one without a picture
+let ground = null;
+function rampFor(numbers) {
+  const picture = $("picture");
+  if (picture.hidden || !picture.complete || !picture.naturalWidth || !numbers.length) return "heat";
+  if (!ground) {
+    const copy = document.createElement("canvas");
+    copy.width = DATA.width; copy.height = DATA.height;
+    const context = copy.getContext("2d", {willReadFrequently: true});
+    context.drawImage(picture, 0, 0, DATA.width, DATA.height);
+    ground = context.getImageData(0, 0, DATA.width, DATA.height).data;
+  }
+  const wide = DATA.width / DATA.grid, high = DATA.height / DATA.rows, sum = [0, 0, 0];
+  let count = 0;
+  for (const number of numbers) {
+    const column = number % DATA.grid, row = Math.floor(number / DATA.grid);
+    for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2]]) {
+      const x = Math.floor((column + 0.5 + dx) * wide), y = Math.floor((row + 0.5 + dy) * high);
+      if (x < 0 || y < 0 || x >= DATA.width || y >= DATA.height) continue;
+      for (let i = 0; i < 3; i++) sum[i] += ground[(y * DATA.width + x) * 4 + i];
+      count++;
+    }
+  }
+  if (!count) return "heat";
+  const average = sum.map(v => v / count);
+  const score = ramp => Math.min(apart(average, rgb(`--${ramp}-mid`)), apart(average, rgb(`--${ramp}-high`)) * 1.3);
+  return RAMPS.reduce((best, ramp) => score(ramp) > score(best) * 1.1 ? ramp : best);
+}
+
+// the ways that are for getting somewhere: shown together as "travel time 2"
+const TRAVEL = ["mount", "fly", "travel", "aquatic", "flightform", "wolf", "cheetah", "pack"];
+
+// The share of each way of moving in the time of these characters, whatever way is picked for the map; a click on a way picks it.
+function drawShares(byChars, place) {
+  const seconds = {};
+  for (const byChar of byChars) {
+    for (const [key, ways] of Object.entries(byChar)) {
+      if (state.c && key !== state.c) continue;
+      for (const [way, value] of Object.entries(ways)) seconds[way] = (seconds[way] || 0) + value;
+    }
+  }
+  const total = Object.values(seconds).reduce((sum, value) => sum + value, 0);
+  const table = $("shareRows");
+  table.textContent = "";
+  $("shares").hidden = !total;
+  if (!total) return;
+  $("shareTitle").textContent = UI.movemap_time + " · " + place;
+  $("shareTotal").textContent = duration(total);
+  const percent = value => { const share = value * 100 / total; return share < 0.5 ? "< 1 %" : Math.round(share) + " %"; };
+  const row = (text, value, kind, way) => {
+    const tr = table.insertRow();
+    tr.className = kind + (way && state.w === way ? " on" : "");
+    const first = tr.insertCell();
+    if (way) {
+      const button = first.appendChild(document.createElement("button"));
+      button.type = "button";
+      button.textContent = text;
+      button.addEventListener("click", () => { state.w = state.w === way ? "" : way; $("way").value = state.w; changed(); });
+    } else first.textContent = text;
+    tr.insertCell().textContent = duration(value);
+    tr.insertCell().textContent = percent(value);
+    if (kind === "part") return;                                        // a bar for the main lines only
+    const bar = table.insertRow();
+    bar.className = "meter";
+    const cell = bar.insertCell();
+    cell.colSpan = 3;
+    cell.appendChild(document.createElement("div")).appendChild(document.createElement("i")).style.width = (value * 100 / total) + "%";
+  };
+  const used = DATA.ways.filter(way => seconds[way]).sort((a, b) => seconds[b] - seconds[a]);
+  const travel = used.filter(way => TRAVEL.includes(way));
+  if (travel.length) row(UI.movemap_travel, travel.reduce((sum, way) => sum + seconds[way], 0), "group");
+  for (const way of travel) row(UI["movemap_way_" + way], seconds[way], "part", way);
+  for (const way of used.filter(way => !TRAVEL.includes(way))) row(UI["movemap_way_" + way], seconds[way], "own", way);
+}
+
+function heat(share, ramp = "heat") {       // from the low over the middle to the high color, as [r, g, b]
+  const [low, high, part] = share <= 0.5 ? ["low", "mid", share * 2] : ["mid", "high", share * 2 - 1];
+  const a = rgb(`--${ramp}-${low}`), b = rgb(`--${ramp}-${high}`);
+  return a.map((v, i) => Math.round(v + (b[i] - v) * part));
+}
+const alpha = share => FAINT + (STRENGTH[state.s] - FAINT) * share;
+
+function node(name, attributes, parent) {
+  const element = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes || {})) element.setAttribute(key, value);
+  if (parent) parent.appendChild(element);
+  return element;
+}
+
+function options(select, entries, value) {
+  select.textContent = "";
+  for (const [id, text] of entries) select.appendChild(new Option(text, id));
+  select.value = value;
+}
+
+function drawZone() {
+  const canvas = $("cells"), context = canvas.getContext("2d");
+  canvas.width = DATA.width * 2; canvas.height = DATA.height * 2;      // twice as fine: a thin rim stays thin when zoomed
+  context.scale(2, 2);
+  const found = new Map();
+  chosen(DATA.cells, cells => { for (const [number, seconds] of cells) found.set(number, (found.get(number) || 0) + seconds); });
+  let top = 0, total = 0;
+  for (const seconds of found.values()) { top = Math.max(top, seconds); total += seconds; }
+  const wide = DATA.width / DATA.grid, high = DATA.height / DATA.rows;
+  const box = number => {
+    const column = number % DATA.grid, row = Math.floor(number / DATA.grid);
+    const x = Math.round(column * wide), y = Math.round(row * high);
+    return [x, y, Math.round((column + 1) * wide) - x, Math.round((row + 1) * high) - y];
+  };
+  const ramp = rampFor([...found.keys()]);
+  // a dark rim around the whole way: each cell a bit larger in the edge color, then the cells themselves cut out again
+  const rim = Math.max(0.5, wide * 0.15);
+  context.fillStyle = `rgb(${rgb("--heat-edge").join(", ")})`;
+  for (const number of found.keys()) { const [x, y, w, h] = box(number); context.fillRect(x - rim, y - rim, w + 2 * rim, h + 2 * rim); }
+  for (const number of found.keys()) context.clearRect(...box(number));
+  for (const [number, seconds] of found) {
+    const share = Math.sqrt(seconds / top), [r, g, b] = heat(share, ramp);
+    context.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha(share)})`;
+    context.fillRect(...box(number));
+  }
+  document.body.dataset.ramp = ramp;
+  document.querySelector(".key i").style.background = `linear-gradient(90deg, var(--${ramp}-low), var(--${ramp}-mid), var(--${ramp}-high))`;
+  $("sum").textContent = total ? "" : UI.movemap_none;       // the time itself heads the list of shares
+  const sums = {};
+  for (const [key, ways] of Object.entries(DATA.cells)) {
+    sums[key] = {};
+    for (const [way, cells] of Object.entries(ways)) sums[key][way] = cells.reduce((sum, cell) => sum + cell[1], 0);
+  }
+  drawShares([sums], DATA.name);
+}
+
+function drawContinent() {
+  const map = DATA.maps[state.k], shapes = $("shapes");
+  shapes.textContent = "";
+  const list = $("list");
+  list.textContent = "";
+  const seconds = zone => { let sum = 0; chosen(zone.totals, value => sum += value); return sum; };
+  const link = (zone, parent) => {
+    const a = node("a", {}, parent);
+    a.setAttribute("href", zone.file + hash());
+    return a;
+  };
+  const here = DATA.zones.filter(zone => zone.place && zone.place.map === state.k).map(zone => [zone, seconds(zone)]).filter(pair => pair[1]);
+  const top = Math.max(0, ...here.map(pair => pair[1]));
+  const width = map ? map.width : 1002, height = map ? map.height : 668;
+  $("box").style.aspectRatio = `${width} / ${height}`;
+  shapes.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  const picture = $("picture");
+  picture.hidden = !(map && map.image && map.image.startsWith("data:image/png;base64,"));
+  if (!picture.hidden) picture.src = map.image;
+  let total = 0;
+  const dots = [];
+  here.sort((a, b) => b[1] - a[1]);                       // small zones last: they lie on top of the large ones
+  for (const [zone, value] of here) {
+    total += value;
+    const share = Math.sqrt(value / top), [r, g, b] = heat(share);
+    const style = `fill: rgba(${r}, ${g}, ${b}, ${Math.min(1, alpha(share) + 0.2)})`;
+    const a = link(zone, shapes);
+    // a zone without an outline (a city) is a circle in its middle, as on the stats page
+    const shape = zone.area ? node("path", {d: zone.area, "fill-rule": "evenodd"}, a)
+      : node("circle", {cx: zone.place.x * width, cy: zone.place.y * height, r: (12 + 36 * share) / 2 * width / 1002}, a);      // the same size on any picture
+    if (!zone.area) dots.push(a);
+    shape.setAttribute("class", "zone");
+    shape.setAttribute("style", style);
+    node("title", {}, shape).textContent = `${zone.name}: ${duration(value)}`;
+  }
+  for (const dot of dots) shapes.appendChild(dot);        // circles lie above all outlines, however long the zone below was walked
+  const counts = {};
+  for (const [key, routes] of Object.entries(DATA.flights.chars)) {
+    if (state.c && key !== state.c) continue;
+    for (const [route, count] of Object.entries(routes)) counts[route] = (counts[route] || 0) + count;
+  }
+  if (!state.w) for (const [route, count] of Object.entries(counts)) {
+    const way = DATA.flights.routes[route];
+    if (!way || way.map !== state.k) continue;
+    const points = way.path.split(";").map(spot => spot.split(",")).map(([x, y]) => `${x * width / 10000},${y * height / 10000}`).join(" ");
+    node("polyline", {points: points, style: `stroke-width: ${Math.min(5, 1.5 + (count - 1) * 0.5)}px`}, shapes);
+  }
+  // under the map: the zones of the continent, and those that lie on no continent
+  const named = [...here, ...DATA.zones.filter(zone => !zone.place || !DATA.maps[zone.place.map]).map(zone => [zone, seconds(zone)]).filter(pair => pair[1])];
+  for (const [zone, value] of named) {
+    const item = list.appendChild(document.createElement("li"));
+    const a = item.appendChild(document.createElement("a"));
+    a.href = zone.file + hash();
+    a.textContent = zone.name;
+    item.appendChild(document.createTextNode(` ${duration(value)}`));
+  }
+  $("sum").textContent = named.length ? "" : UI.movemap_none;       // the time itself heads the list of shares
+  drawShares(DATA.zones.filter(zone => zone.place && zone.place.map === state.k).map(zone => zone.totals), (DATA.maps[state.k] || {}).name || state.k);
+  // the flight paths are no movement and count in no share
+  let flights = 0;
+  for (const [route, count] of Object.entries(counts)) if (DATA.flights.routes[route] && DATA.flights.routes[route].map === state.k) flights += count;
+  $("flown").textContent = flights ? UI.movemap_flown.replace("{count}", flights) : "";
+}
+
+function draw() {
+  $("back").href = DATA.kind === "zone" ? "index.html" + hash() : DATA.stats;
+  for (const button of document.querySelectorAll("button[data-s]")) button.classList.toggle("on", button.dataset.s === state.s);
+  if (DATA.kind === "zone") drawZone(); else drawContinent();
+}
+
+function changed() {
+  history.replaceState(null, "", hash());      // the address keeps the selection for "back"
+  draw();
+}
+
+// zoom and pan of a zone: the picture and the cells move together inside the box, which never shows anything beside them
+const ZOOM_MAX = DATA.minimap ? 10 : 6, ZOOM_STEP = 1.25;      // the minimap has more to show
+const zoom = {f: 1, x: 0, y: 0};
+function place(factor, x, y) {
+  const box = $("box");
+  zoom.f = Math.min(ZOOM_MAX, Math.max(1, factor));
+  zoom.x = Math.min(0, Math.max(box.clientWidth * (1 - zoom.f), x));
+  zoom.y = Math.min(0, Math.max(box.clientHeight * (1 - zoom.f), y));
+  $("view").style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.f})`;
+  box.classList.toggle("zoomed", zoom.f > 1);
+}
+function zoomAt(factor, x, y) {                  // the spot x/y of the box stays where it is
+  const next = Math.min(ZOOM_MAX, Math.max(1, factor)), part = next / zoom.f;
+  place(next, x - (x - zoom.x) * part, y - (y - zoom.y) * part);
+}
+function startZoom() {
+  const box = $("box"), middle = factor => zoomAt(factor, box.clientWidth / 2, box.clientHeight / 2);
+  $("zoom").hidden = false;
+  $("zoomIn").addEventListener("click", () => middle(zoom.f * ZOOM_STEP));
+  $("zoomOut").addEventListener("click", () => middle(zoom.f / ZOOM_STEP));
+  $("zoomReset").addEventListener("click", () => place(1, 0, 0));
+  box.addEventListener("wheel", event => {
+    const factor = event.deltaY < 0 ? zoom.f * ZOOM_STEP : zoom.f / ZOOM_STEP;
+    if (event.deltaY > 0 && zoom.f === 1) return;                  // nothing to zoom out of: the page scrolls
+    event.preventDefault();
+    const at = box.getBoundingClientRect();
+    zoomAt(factor, event.clientX - at.left - box.clientLeft, event.clientY - at.top - box.clientTop);
+  }, {passive: false});
+  let held = null;
+  box.addEventListener("pointerdown", event => {
+    if (zoom.f === 1 || event.button !== 0 || event.target.closest("button")) return;
+    held = [event.clientX - zoom.x, event.clientY - zoom.y];
+    box.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  box.addEventListener("pointermove", event => { if (held) place(zoom.f, event.clientX - held[0], event.clientY - held[1]); });
+  for (const name of ["pointerup", "pointercancel"]) box.addEventListener(name, () => { held = null; });
+  window.addEventListener("resize", () => place(zoom.f, zoom.x, zoom.y));
+}
+
+function start() {
+  document.documentElement.lang = DATA.lang;
+  const zonePage = DATA.kind === "zone";
+  const title = zonePage ? DATA.name : UI.movemap_title;
+  document.title = `StatTracker – ${title}`;
+  $("title").textContent = title;
+  $("back").textContent = "← " + (zonePage ? UI.movemap_back : UI.movemap_stats);
+  $("charText").textContent = UI.movemap_char;
+  $("wayText").textContent = UI.movemap_way;
+  $("strengthText").textContent = UI.movemap_strength;
+  $("less").textContent = UI.map_less;
+  $("more").textContent = UI.map_more;
+  $("note").textContent = (zonePage ? UI.movemap_zoom : UI.movemap_click) + " " + UI.movemap_note;
+  readHash();
+  options($("char"), [["", UI.movemap_all], ...DATA.chars.map(c => [c.key, c.label])], state.c);
+  options($("way"), [["", UI.movemap_allways], ...DATA.ways.map(w => [w, UI["movemap_way_" + w]])], state.w);
+  $("char").addEventListener("change", event => { state.c = event.target.value; changed(); });
+  $("way").addEventListener("change", event => { state.w = event.target.value; changed(); });
+  for (const button of document.querySelectorAll("button[data-s]")) button.addEventListener("click", () => { state.s = button.dataset.s; changed(); });
+  if (zonePage) {
+    $("continentLabel").hidden = true;
+    $("cells").hidden = false;
+    $("box").style.aspectRatio = `${DATA.width} / ${DATA.height}`;
+    const picture = $("picture");
+    picture.hidden = !(DATA.image && DATA.image.startsWith("data:image/png;base64,"));
+    picture.addEventListener("load", draw);             // the color of the way depends on the ground
+    if (!picture.hidden) picture.src = DATA.image;
+    for (const tile of DATA.tiles || []) {              // the sharp minimap where the character was, over the overview
+      if (!tile.src || !tile.src.startsWith("data:image/png;base64,")) continue;
+      const image = $("tiles").appendChild(document.createElement("img"));
+      image.alt = "";
+      image.draggable = false;
+      image.style.cssText = `left: ${tile.left * 100}%; top: ${tile.top * 100}%; width: ${tile.width * 100}%; height: ${tile.height * 100}%`;
+      image.src = tile.src;
+    }
+    startZoom();
+  } else {
+    $("box").classList.add("continent");
+    $("shapes").removeAttribute("hidden");
+    $("continentLabel").querySelector("span").textContent = UI.movemap_continent;
+    const ids = Object.keys(DATA.maps);
+    $("continentLabel").hidden = !ids.length;
+    $("box").hidden = !ids.length;
+    if (!ids.includes(state.k)) state.k = ids[0] || "";
+    options($("continent"), ids.map(id => [id, DATA.maps[id].name]), state.k);
+    $("continent").addEventListener("change", event => { state.k = event.target.value; changed(); });
+  }
+  window.addEventListener("hashchange", () => { readHash(); draw(); });
+  draw();
+}
+start();
+</script>
+</body>
+</html>

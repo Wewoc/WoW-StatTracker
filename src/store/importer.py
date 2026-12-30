@@ -330,8 +330,8 @@ def key_aliases(conn, db, skip=()):
 
 
 def folded_keys(conn, aliases):
-    """The part of `aliases` ({old key: key}) whose old key still has scans or sessions in the database: what fold_chars would change."""
-    present = {key for (key,) in conn.execute("SELECT char_key FROM scans UNION SELECT char_key FROM sessions")}
+    """The part of `aliases` ({old key: key}) whose old key still has scans, sessions or movement in the database: what fold_chars would change."""
+    present = {key for (key,) in conn.execute("SELECT char_key FROM scans UNION SELECT char_key FROM sessions UNION SELECT char_key FROM movement")}
     return {old: key for old, key in (aliases or {}).items() if old in present}
 
 
@@ -366,6 +366,7 @@ def fold_chars(conn, aliases):
                 conn.execute(f"DELETE FROM {table} WHERE scan_id IN (SELECT scan_id FROM scans WHERE char_key = ?)", (old,))
             dropped += conn.execute("DELETE FROM scans WHERE char_key = ?", (old,)).rowcount
             _fold_sessions(conn, old, key)
+            conn.execute("UPDATE movement SET char_key = ? WHERE char_key = ?", (key, old))     # file_key stays: a later import finds the row again
         conn.commit()
     except Exception:
         conn.rollback()
@@ -390,6 +391,7 @@ def delete_chars(conn, keys):
             for table in SESSION_DETAILS:
                 conn.execute(f"DELETE FROM {table} WHERE session_id IN (SELECT session_id FROM sessions WHERE char_key = ?)", (key,))
             conn.execute("DELETE FROM sessions WHERE char_key = ?", (key,))
+            conn.execute("DELETE FROM movement WHERE char_key = ?", (key,))     # the pictures of the zones stay: they belong to no character
         conn.commit()
     except Exception:
         conn.rollback()
@@ -744,6 +746,191 @@ def import_sessions(conn, variable, skip=(), aliases=None):
         return SessionsResult("error", detail=str(exc))
     return SessionsResult("ok", **counts, skipped=skipped, parts=parts, previous_stop=previous, oldest_start=oldest,
                           touched=tuple(dict.fromkeys(touched)))
+
+
+# ---------------------------------------------------------------------------------------------------- movement (schema 10)
+# The addon records where a character moved in its own variable StatTrackerMoves (header of StatTrackerMoves.lua, which keeps VERSION;
+# tests/test_moves_import.py holds the two numbers equal). Like the sessions it is an extra: a higher version does not stop the import.
+MOVES_VERSION = 1
+GRID_LIMIT = 1000                # cells across or down a zone map
+LAYER_FILES = 1024               # the pictures one discovered part may be made of
+MOVES_ZONE = re.compile(r"(m[0-9]{1,9}):([0-9]{1,4})x([0-9]{1,4})")
+MOVES_WAY = re.compile(r"[a-z]{1,12}[0-9]{0,4}")
+MOVES_CELLS = re.compile(r"[0-9]{1,4},[0-9]{1,4},[0-9]{1,12}(;[0-9]{1,4},[0-9]{1,4},[0-9]{1,12})*")
+
+
+class MovesResult(NamedTuple):
+    """What import_moves did. `status` and `detail` as in SessionsResult. `new`, `updated`, `unchanged`: rows of movement (one per recording,
+    character key, zone, grid and way). `skipped`: entries that could not be used; `unknown`: the keys (sorted) left out because the database has
+    no scan of them (they could be neither shown nor deleted)."""
+    status: str
+    new: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    detail: str = ""
+    unknown: tuple = ()
+
+
+def _read_cells(text, grid, rows):
+    """{(column, row): seconds} of the text of one way, or None when it is not what the addon writes or a cell lies outside the grid."""
+    if not isinstance(text, str) or not MOVES_CELLS.fullmatch(text):
+        return None
+    cells = {}
+    for part in text.split(";"):
+        column, row, seconds = map(int, part.split(","))
+        if column >= grid or row >= rows:
+            return None
+        cells[column, row] = max(seconds, cells.get((column, row), 0))
+    return cells
+
+
+def _cells_text(cells):
+    return ";".join(f"{column},{row},{seconds}" for (column, row), seconds in sorted(cells.items(), key=lambda kv: (kv[0][1], kv[0][0])))
+
+
+def _store_movement(conn, row, cells):
+    """Stores one way of one zone: `row` = (source, file_key, char_key, zone, grid, rows, way). Within one recording the seconds of a cell only
+    grow, so the larger value of the stored and the new one stays: an older file never takes anything away."""
+    source, file_key, char_key, zone, grid, rows, way = row
+    where = (source, file_key, zone, grid, rows, way)
+    found = conn.execute("SELECT char_key, cells FROM movement WHERE source = ? AND file_key = ? AND zone = ? AND grid = ? AND rows = ? AND way = ?",
+                         where).fetchone()
+    if found is None:
+        conn.execute("INSERT INTO movement(source, file_key, char_key, zone, grid, rows, way, cells) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                     (*row, _cells_text(cells)))
+        return "new"
+    stored = _read_cells(found[1], grid, rows) or {}
+    merged = dict(stored)
+    for cell, seconds in cells.items():
+        merged[cell] = max(seconds, merged.get(cell, 0))
+    if merged == stored and found[0] == char_key:
+        return "unchanged"
+    conn.execute("UPDATE movement SET char_key = ?, cells = ? WHERE source = ? AND file_key = ? AND zone = ? AND grid = ? AND rows = ? AND way = ?",
+                 (char_key, _cells_text(merged), *where))
+    return "updated"
+
+
+def _layer_row(value):
+    """(x, y, width, height, files) of a discovered part of a zone picture, or None."""
+    if not isinstance(value, dict):
+        return None
+    x, y = (_session_int(value.get(field)) for field in ("x", "y"))
+    width, height = (_session_int(value.get(field), low=1) for field in ("w", "h"))
+    files = _sequence(value.get("files"))
+    if None in (x, y, width, height) or max(x, y, width, height) > MAP_SIDE:
+        return None
+    if not files or len(files) > LAYER_FILES or any(_id(file) is None for file in files):
+        return None
+    return (x, y, width, height, json.dumps(files))
+
+
+WORLD_LIMIT = 100000             # yards from the middle of a continent
+
+
+def _world_row(value):
+    """(instance, north, south, west, east) of the place of a zone map in the world, or None."""
+    if not isinstance(value, dict):
+        return None
+    instance = _session_int(value.get("instance"))
+    edges = [_number_or_none(value.get(field)) for field in ("north", "south", "west", "east")]
+    if instance is None or instance > WORLD_LIMIT or any(edge is None or not -WORLD_LIMIT <= edge <= WORLD_LIMIT for edge in edges):
+        return None
+    north, south, west, east = edges
+    return (instance, north, south, west, east) if north > south and west > east else None
+
+
+def _store_zone_art(conn, pictures):
+    """Keeps the picture of every zone of the file and adds its discovered parts: a part at the same place and size is replaced by the newest
+    one, none is ever removed (another character of the account may have discovered less). Returns the number of unusable entries."""
+    if pictures is None:
+        return 0
+    if not isinstance(pictures, dict):
+        return 1
+    bad = 0
+    for zone, value in pictures.items():
+        picture = _map_row(value)                       # the same fields as the picture of a continent; the name is not used
+        if not isinstance(zone, str) or not zone or picture is None:
+            bad += 1
+            continue
+        conn.execute("INSERT OR REPLACE INTO movement_art(zone, width, height, tile_width, tile_height, tiles) VALUES(?, ?, ?, ?, ?, ?)",
+                     (zone, *picture[1:]))
+        if value.get("world") is not None:
+            world = _world_row(value["world"])
+            if world is None:
+                bad += 1
+            else:
+                conn.execute("INSERT OR REPLACE INTO movement_world(zone, instance, north, south, west, east) VALUES(?, ?, ?, ?, ?, ?)",
+                             (zone, *world))
+        parts = value.get("explored")
+        if parts is None:
+            continue
+        if not isinstance(parts, dict):
+            bad += 1
+            continue
+        for part in parts.values():
+            row = _layer_row(part)
+            if row is None:
+                bad += 1
+                continue
+            conn.execute("INSERT OR REPLACE INTO movement_layers(zone, x, y, width, height, files) VALUES(?, ?, ?, ?, ?, ?)", (zone, *row))
+    return bad
+
+
+def import_moves(conn, variable, skip=(), aliases=None):
+    """Stores the movement of the parsed variable StatTrackerMoves (None when the file has none) and returns a MovesResult. `skip`: the keys of
+    the characters that were deleted on purpose; `aliases` ({old key: key}, from key_aliases): the movement of an old key belongs to the key it
+    maps to. A key without any scan in the database is left out. Like the sessions it is an extra: reported and left alone when it is not what
+    the addon writes, rolled back as a whole on a database error, and none of it stops the import. The caller has stored the scans before."""
+    if variable is None:
+        return MovesResult("absent")
+    if not isinstance(variable, dict):
+        return MovesResult("invalid")
+    version = variable.get("version")
+    if version is not None:
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            return MovesResult("invalid")
+        if version > MOVES_VERSION:
+            return MovesResult("too_new", detail=str(version))
+    source, chars = variable.get("source"), variable.get("chars")
+    chars = {} if chars is None else chars
+    if not isinstance(source, str) or not 0 < len(source) <= 64 or not isinstance(chars, dict):
+        return MovesResult("invalid")
+    skip, aliases = set(skip or ()), aliases or {}
+    counts = {"new": 0, "updated": 0, "unchanged": 0}
+    skipped, unknown = 0, set()
+    try:
+        known = {key for (key,) in conn.execute("SELECT DISTINCT char_key FROM scans")}
+        for file_key, zones in chars.items():
+            if not isinstance(file_key, str) or not file_key.strip() or not isinstance(zones, dict):
+                skipped += 1
+                continue
+            key = aliases.get(file_key, file_key)
+            if key in skip or file_key in skip:
+                continue
+            if key not in known:
+                unknown.add(key)
+                continue
+            for name, ways in zones.items():
+                match = MOVES_ZONE.fullmatch(name) if isinstance(name, str) else None
+                grid, rows = (int(match[2]), int(match[3])) if match else (0, 0)
+                if not match or not 0 < grid <= GRID_LIMIT or not 0 < rows <= GRID_LIMIT or not isinstance(ways, dict):
+                    skipped += 1
+                    continue
+                for way, text in ways.items():
+                    if text == "":
+                        continue
+                    cells = _read_cells(text, grid, rows)
+                    if not isinstance(way, str) or not MOVES_WAY.fullmatch(way) or cells is None:
+                        skipped += 1
+                        continue
+                    counts[_store_movement(conn, (source, file_key, key, match[1], grid, rows, way), cells)] += 1
+        skipped += _store_zone_art(conn, variable.get("art"))
+        conn.commit()
+    except sqlite3.Error as exc:
+        conn.rollback()
+        return MovesResult("error", detail=str(exc))
+    return MovesResult("ok", **counts, skipped=skipped, unknown=tuple(sorted(unknown)))
 
 
 def session_gap(result):

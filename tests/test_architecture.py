@@ -181,7 +181,8 @@ ALLOWED_WRITES = {
     "stat_history": {"mkdir", "os.replace", "sqlite3.connect", "unlink", "write_bytes", "write_text"},
     "updater": {"extractall", "mkdir", "open(write)", "shutil.copy2", "shutil.copyfileobj", "shutil.rmtree",
                 "subprocess.Popen", "touch", "unlink"},
-    "map_art": {"write_bytes"},                           # data/maps/, atomically through wow_icons.write_atomic
+    "move_map": {"write_bytes", "unlink"},                # the map pages next to the stats page, atomically through wow_icons.write_atomic
+    "map_art": {"write_bytes", "unlink"},                 # data/maps/, atomically through wow_icons.write_atomic; old zone pictures
     "wow_icons": {"mkdir", "os.replace", "unlink", "write_bytes", "write_text"},      # data/icons/ and its memory file
     "wow_install": {"shutil.copytree", "shutil.rmtree", "unlink", "write_text"},
 }

@@ -23,7 +23,7 @@ from core import updater
 from core.i18n import t
 from export import export_xlsx
 from game import wow_install
-from pages import outputs, page_payload, stat_history
+from pages import move_map, outputs, page_payload, stat_history
 from pages.blocks import top5
 from rules import char_names, char_rules
 from store import db_backup, db_schema, importer
@@ -164,6 +164,10 @@ def delete_chars(variant, keys, top5_tiles=None, rules=None):
         return False, buf.getvalue() + t("log_parse_unexpected", error=f"{type(exc).__name__}: {exc}") + "\n", []
     buf.write(t("del_out_deleted", count=len(present), scans=scans, keys=", ".join(present)) + "\n")
     history_dir = wow_install.history_dir(variant)
+    try:
+        move_map.forget(html_path, wow_install.icons_dir(variant))     # they tell where the characters walked: the rebuild makes them again
+    except OSError as exc:
+        buf.write(t("del_warn_page", error=exc) + "\n")
     for key in present:
         try:
             stat_history.remove_page(history_dir, key)

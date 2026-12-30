@@ -24,9 +24,12 @@ from store import db_backup
 # session),
 # 7 = new tables map_defs and zone_places (where a zone lies and the picture of its continent),
 # 8 = new table zone_areas (the shape of a zone on its continent),
-# 9 = new tables session_flights and flight_routes (how often a session flew which flight path, and its way). Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
+# 9 = new tables session_flights and flight_routes (how often a session flew which flight path, and its way),
+# 10 = new tables movement, movement_art and movement_layers (where the characters moved on the zone maps, and the pictures of those zones),
+# 11 = new table movement_world (where a zone map lies in the world, for the minimap tiles).
+# Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 11
 
 
 def _migrate_0_to_1(conn):
@@ -251,6 +254,42 @@ TABLES_V9 = (
 )
 
 
+# What schema 10 adds: the movement of the addon variable StatTrackerMoves. A row of movement is what ONE recording (source) knows about one
+# character key of its file in one zone, on one grid and for one way of moving: cells = "column,row,seconds;...". file_key is the key the file
+# used and never changes; char_key is the character it belongs to (two keys of one character are folded there). The picture of a zone
+# (movement_art) and every part of it that was ever discovered (movement_layers) come from the same variable and belong to no character.
+TABLES_V10 = (
+    """CREATE TABLE IF NOT EXISTS movement (
+            source   TEXT NOT NULL,
+            file_key TEXT NOT NULL,
+            char_key TEXT NOT NULL,
+            zone     TEXT NOT NULL,
+            grid     INTEGER NOT NULL,
+            rows     INTEGER NOT NULL,
+            way      TEXT NOT NULL,
+            cells    TEXT NOT NULL,
+            PRIMARY KEY (source, file_key, zone, grid, rows, way)
+        )""",
+    """CREATE TABLE IF NOT EXISTS movement_art (
+            zone        TEXT PRIMARY KEY,
+            width       INTEGER NOT NULL,
+            height      INTEGER NOT NULL,
+            tile_width  INTEGER NOT NULL,
+            tile_height INTEGER NOT NULL,
+            tiles       TEXT NOT NULL
+        )""",
+    """CREATE TABLE IF NOT EXISTS movement_layers (
+            zone   TEXT NOT NULL,
+            x      INTEGER NOT NULL,
+            y      INTEGER NOT NULL,
+            width  INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            files  TEXT NOT NULL,
+            PRIMARY KEY (zone, x, y, width, height)
+        )""",
+)
+
+
 def _migrate_6_to_7(conn):
     """Schema 7 adds the tables of the map. They start empty: the next import of a file of an addon that saves the map data fills them."""
     for statement in TABLES_V7:
@@ -270,7 +309,32 @@ def _migrate_8_to_9(conn):
         conn.execute(statement)
 
 
-MIGRATIONS = {1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
+def _migrate_9_to_10(conn):
+    """Schema 10 adds the tables of the movement. They start empty: the next import of a file of an addon that records it fills them."""
+    for statement in TABLES_V10:
+        conn.execute(statement)
+
+
+# What schema 11 adds: the edges of a zone map in the yards of the game (x grows to the north, y to the west) and the continent they belong to
+# (instance id). From the addon; belongs to no character.
+TABLES_V11 = (
+    """CREATE TABLE IF NOT EXISTS movement_world (
+            zone     TEXT PRIMARY KEY,
+            instance INTEGER NOT NULL,
+            north    REAL NOT NULL,
+            south    REAL NOT NULL,
+            west     REAL NOT NULL,
+            east     REAL NOT NULL
+        )""",
+)
+
+
+def _migrate_10_to_11(conn):
+    for statement in TABLES_V11:
+        conn.execute(statement)
+
+
+MIGRATIONS = {11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -306,6 +370,8 @@ SCHEMA_SQL += ";\n".join(TABLES_V6) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V7) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V8) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V9) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V10) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V11) + ";\n"
 
 
 def schema_version(conn):

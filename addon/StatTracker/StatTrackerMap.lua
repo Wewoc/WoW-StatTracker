@@ -5,7 +5,11 @@
 -- up from yellow (little) to red (much), by the time there or by the pieces of one kind of gathering, of this session or of everything
 -- counted. The numbers are those of the details window (Details.Table); where a zone lies and what it looks like is what
 -- StatTrackerSessions.lua saved (zonePlaces, maps). It changes no counted data; only position and look are kept in
--- StatTrackerUI.settings.map = { point, rel, x, y, light }.
+-- StatTrackerUI.settings.map = { point, rel, x, y, light, strength }.
+--   * "Movement" shows where the character walked (Moves.Walked), coarse: blocks of a few pixels, at most MAX_BLOCKS of them, always of
+--     everything recorded; the strength button (three levels) says how much of the map stays visible under them;
+--   * a click on a zone there (or on a way) shows that zone large, with the picture the recording saved (the ground and what was
+--     discovered) and the ways on it; the button "Back", another continent or another choice leads back;
 --   * every button names what is shown now; a click switches (session or total, dark or light) or opens a list;
 --   * the game can only add the highlight pictures as light: the dark ground (default) keeps the colors apart, the light one is the other look;
 --   * the list of the continent button names every continent of the game (Gather.Continents), those with recorded time first and marked
@@ -30,6 +34,7 @@ local LIST_ROWS, LIST_W, ROW_H = 16, 190, 18
 local TOP, PAD, BOTTOM = 56, 10, 26
 local LIGHT_LAYERS, DARK_LAYERS = 5, 2    -- how often a highlight picture is added on itself
 local DARK_SHADE = 0.35                   -- the brightness of the ground of the dark look
+local ZONE_SHADE = 0.55                   -- the same for one zone: its picture is darker itself
 local DOT_SMALL, DOT_LARGE = 10, 22
 local LINE_COLOR = { 0.45, 0.8, 1, 0.9 }  -- light blue: apart from the yellow to red of the zones
 local LINE_THIN, LINE_THICK, LINE_STEP = 2, 5, 0.5
@@ -37,6 +42,8 @@ local LINE_MIN = 4                        -- a piece of a line is at least this 
 local CHOICE_X, CHOICE_W = 288, 120       -- the button of what is shown and its list
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local REFRESH = 5
+local BLOCK, MAX_BLOCKS = 4, 1500         -- the side of a block of movement in pixels, doubled until there are few enough
+local STRENGTHS, FAINT = { 0.4, 0.55, 0.7 }, 0.2      -- how solid the most walked block is, and the least walked one
 local ANCHORS = { TOPLEFT = true, LEFT = true, BOTTOMLEFT = true, TOP = true, CENTER = true, BOTTOM = true, TOPRIGHT = true, RIGHT = true,
     BOTTOMRIGHT = true }
 
@@ -54,6 +61,9 @@ local continent                           -- the shown map id
 local chosen                              -- the one picked from the list, or nil: the window decides
 local tiles, glows, dots, lines = {}, {}, {}, {}
 local linesOf                             -- what the lines show, nil: nothing
+local moved, movedOf, movedAny = {}, nil, false        -- the blocks of movement and what they show
+local zoomed                              -- "m<id>": the zone shown large, nil: the continent
+local spots, drawnParts, dragged = {}, {}, false      -- the drawn blocks for a click, the textures of the zone picture
 local view = { zones = {}, dots = {} }    -- what is drawn, for the mouse
 local hovered
 local art_of = {}                         -- [map id] = picture or false, asked once per start
@@ -131,9 +141,9 @@ end
 
 -- { zones = { [zone] = row of the details window }, kinds = { {key, label} }, top = the largest value of the shown choice }
 function Map.Data()
-    local t = Details.Table(all)
+    local t = Details.Table(all or metric == "moves")
     local out = { zones = {}, kinds = t and t.kinds or {}, top = 0 }
-    local known = metric == "time" or metric == "flights" or metric == "both"
+    local known = metric == "time" or metric == "flights" or metric == "both" or (metric == "moves" and ns.Moves ~= nil)
     for _, kind in ipairs(out.kinds) do known = known or kind.key == metric end
     if not known then metric = "time" end
     for _, row in ipairs(t and t.rows or {}) do
@@ -148,7 +158,7 @@ function Map.Data()
 end
 
 function Map.Value(row)
-    if not row or metric == "flights" then return 0 end
+    if not row or metric == "flights" or metric == "moves" then return 0 end
     if metric == "time" or metric == "both" then return Finite(row.seconds) and row.seconds or 0 end
     return row.pieces[metric] or 0
 end
@@ -261,6 +271,7 @@ end
 local function Choices(kinds)             -- what can be shown: { { key, label } }
     local out = { { key = "time", label = Tr("Zeit", "Time") }, { key = "flights", label = Tr("Fluege", "Flights") },
                   { key = "both", label = Tr("Zeit + Fluege", "Time + flights") } }
+    if ns.Moves then out[#out + 1] = { key = "moves", label = Tr("Bewegung", "Movement") } end
     for _, kind in ipairs(kinds) do out[#out + 1] = kind end
     return out
 end
@@ -272,6 +283,16 @@ local function Label(kinds)
 end
 
 local function Foot(flown)                -- the line under the map; flown: a route is drawn
+    if metric == "moves" then
+        local text = movedAny and Tr("Gelb wenig, rot viel. Alle aufgezeichneten Wege.", "Yellow little, red much. All recorded ways.")
+            or Tr("Noch keine Bewegung auf diesem Kontinent.", "No movement on this continent yet.")
+        if zoomed then
+            text = movedAny and text or Tr("Noch keine Bewegung in dieser Zone.", "No movement in this zone yet.")
+        elseif movedAny then
+            text = text .. Tr(" Klick: Zone gross.", " Click: zone large.")
+        end
+        return text .. Tr(" Karte (c) Blizzard Entertainment.", " Map (c) Blizzard Entertainment.")
+    end
     local text = Tr("Gelb wenig, rot viel.", "Yellow little, red much.")
     if metric == "flights" or metric == "both" then
         local routes = flown and Tr("Linien: Fluege, dicker = oefter.", "Lines: flights, thicker = more often.")
@@ -343,6 +364,162 @@ local function Lines(width, height)
     return #routes > 0
 end
 
+-- ---------------------------------------------------------------------------------------------------- the movement
+
+local function Strength()
+    local w = Stored()
+    local n = w and w.strength or (win and win.strength)
+    return STRENGTHS[n] and n or 2
+end
+
+local function NoMoves()
+    HideFrom(moved, 1)
+    movedOf, movedAny = nil, false
+end
+
+local places = {}                         -- [zone] = { map, rect } or false: saved, else asked from the game once
+
+local function Rect(zone)
+    local place = Table("zonePlaces")[zone]
+    if not place then
+        if places[zone] == nil then
+            local gather = ns.Gather
+            local ok, found = false, nil
+            if type(gather) == "table" and Have(gather.Place) then ok, found = pcall(gather.Place, zone) end
+            places[zone] = ok and found or false
+        end
+        place = places[zone]
+    end
+    local r = type(place) == "table" and place.map == continent and place.rect
+    if type(r) == "table" and Finite(r[1]) and Finite(r[2]) and Finite(r[3]) and Finite(r[4]) then return r end
+end
+
+-- { { x, y, seconds } } in blocks of `side` pixels on a canvas of this size, and the largest seconds; nil when there are too many.
+local function Blocks(width, height, side)
+    local found, list, rects, top = {}, {}, {}, 0
+    local key = Live.CharKey()
+    ns.Moves.Walked(key, function(zone, u, v, seconds)
+        if zoomed and zone ~= zoomed then return end
+        if rects[zone] == nil then rects[zone] = zoomed and { 0, 1, 0, 1 } or Rect(zone) or false end
+        local r = rects[zone]
+        if not r or not Finite(seconds) or seconds <= 0 then return end
+        local x = math.floor((r[1] + u * (r[2] - r[1])) * width / side)
+        local y = math.floor((r[3] + v * (r[4] - r[3])) * height / side)
+        local at = y * 100000 + x
+        local block = found[at]
+        if not block then
+            block = { x = x * side, y = y * side, seconds = 0 }
+            found[at] = block
+            list[#list + 1] = block
+        end
+        block.seconds, block.zone = block.seconds + seconds, zone
+        if block.seconds > top then top = block.seconds end
+    end)
+    return list, top
+end
+
+-- Draws where the character walked on the shown continent. Again only after a change.
+local function Moved(width, height)
+    local strength = Strength()
+    local state = continent .. ":" .. tostring(zoomed) .. ":" .. width .. ":" .. height .. ":" .. strength .. ":" .. ns.Moves.Revision()
+    if state == movedOf then return end
+    movedOf = nil                         -- an error in between: draw everything the next time
+    local side = BLOCK
+    local list, top = Blocks(width, height, side)
+    while #list > MAX_BLOCKS do
+        side = side * 2
+        list, top = Blocks(width, height, side)
+    end
+    for i, block in ipairs(list) do
+        local share = math.sqrt(block.seconds / top)
+        local r, g, b = Map.Color(share)
+        local t = Texture(moved, i, "OVERLAY")
+        t:SetColorTexture(r, g, b, FAINT + (STRENGTHS[strength] - FAINT) * share)
+        Place(t, block.x, block.y, side, side)
+    end
+    HideFrom(moved, #list + 1)
+    spots = {}
+    for _, block in ipairs(list) do spots[#spots + 1] = { x = block.x + side / 2, y = block.y + side / 2, reach = side / 2 + 6, zone = block.zone } end
+    movedOf, movedAny = state, #list > 0
+end
+
+-- ---------------------------------------------------------------------------------------------------- one zone large
+
+-- The file of a part of a texture is as large as the next power of two (the way the game stores the discovered parts).
+local function FileSize(pixels)
+    local size = 16
+    while size < pixels do size = size * 2 end
+    return size
+end
+
+local function Part(n, file, left, top, wide, high, fileWide, fileHigh, shade, scale, layer)
+    local t = Texture(drawnParts, n, layer)
+    t:SetDrawLayer(layer)                     -- a reused texture keeps the layer it was made with
+    t:SetTexture(file)
+    t:SetTexCoord(0, wide / fileWide, 0, high / fileHigh)
+    Try(t, "SetDesaturated", true)
+    t:SetVertexColor(shade, shade, shade)
+    Place(t, left * scale, top * scale, wide * scale, high * scale)
+end
+
+local function NoZone()
+    HideFrom(drawnParts, 1)
+end
+
+local function ZonePicture(art, shade, scale)
+    local n = 0
+    local columns = math.ceil(art.width / art.tileWidth)
+    for i, file in ipairs(art.tiles) do
+        local left, top = ((i - 1) % columns) * art.tileWidth, math.floor((i - 1) / columns) * art.tileHeight
+        local wide, high = math.min(art.tileWidth, art.width - left), math.min(art.tileHeight, art.height - top)
+        if wide > 0 and high > 0 then
+            n = n + 1
+            Part(n, file, left, top, wide, high, art.tileWidth, art.tileHeight, shade, scale, "BACKGROUND")
+        end
+    end
+    for _, part in pairs(type(art.explored) == "table" and art.explored or {}) do
+        if type(part) == "table" and type(part.files) == "table" and Finite(part.x) and Finite(part.y) and Finite(part.w)
+            and Finite(part.h) and part.w > 0 and part.h > 0 then
+            local across = math.ceil(part.w / art.tileWidth)
+            for i, file in ipairs(part.files) do
+                local left, top = ((i - 1) % across) * art.tileWidth, math.floor((i - 1) / across) * art.tileHeight
+                local wide, high = math.min(art.tileWidth, part.w - left), math.min(art.tileHeight, part.h - top)
+                if wide > 0 and high > 0 then
+                    n = n + 1
+                    Part(n, file, part.x + left, part.y + top, wide, high, FileSize(wide), FileSize(high), shade, scale, "BORDER")
+                end
+            end
+        end
+    end
+    HideFrom(drawnParts, n + 1)
+end
+
+-- The zone of a click on the continent: that of the way under the mouse, else the zone the game names there; nil without its picture.
+local function Clicked(x, y)
+    local zone
+    for _, spot in ipairs(spots) do
+        if math.abs(x - spot.x) <= spot.reach and math.abs(y - spot.y) <= spot.reach then zone = spot.zone break end
+    end
+    if not zone then
+        local info = C_Map.GetMapInfoAtPosition(continent, x / win.canvas:GetWidth(), y / win.canvas:GetHeight())
+        if type(info) == "table" and Finite(info.mapID) then zone = "m" .. info.mapID end
+    end
+    return zone and Good(ns.Moves.Picture(zone)) and zone or nil
+end
+
+local function ShowStrength()             -- the button exists for the movement only; the view is then always the total
+    local moves = metric == "moves"
+    if moves then
+        win.strengthButton:SetText(Tr("Staerke ", "Strength ") .. Strength())
+        win.strengthButton:Show()
+        win.viewButton:SetText(Tr("Gesamt", "Total"))
+        Try(win.viewButton, "Disable")
+    else
+        win.strengthButton:Hide()
+        Try(win.viewButton, "Enable")
+    end
+end
+
 -- The continent of the list to show: the chosen one, else that of the most time, else where the character stands, else the first.
 local function Pick(list)
     local by_id, best = {}, nil
@@ -370,6 +547,9 @@ local function Render()
     local name = one and one.name
     local art = continent and Map.Art(continent)
     local light = Light()
+    if metric ~= "moves" or not art then zoomed = nil end
+    local close = zoomed and ns.Moves.Picture(zoomed)
+    if close and Good(close) then art = close else zoomed = nil end
     local scale = art and math.min(BOX_W / art.width, BOX_H / art.height) or 1
     local width, height = art and art.width * scale or BOX_W, art and art.height * scale or BOX_H
     win:SetWidth(width + 2 * PAD)
@@ -378,11 +558,20 @@ local function Render()
     win.canvas:SetHeight(height)
     local flown = false
     if art then
-        Ground(art, light and 1 or DARK_SHADE, scale)
+        if zoomed then
+            HideFrom(tiles, 1)
+            ZonePicture(art, light and 1 or ZONE_SHADE, scale)
+        else
+            NoZone()
+            Ground(art, light and 1 or DARK_SHADE, scale)
+        end
         Zones(data, width, height, light)
         if metric == "flights" or metric == "both" then flown = Lines(width, height) else NoLines() end
+        if metric == "moves" then Moved(width, height) else NoMoves() end
     else
         NoLines()
+        NoMoves()
+        NoZone()
         HideFrom(tiles, 1)
         HideFrom(glows, 1)
         HideFrom(dots, 1)
@@ -392,6 +581,8 @@ local function Render()
     win.metricButton:SetText(Label(data.kinds))
     win.lookButton:SetText(light and Tr("Hell", "Light") or Tr("Dunkel", "Dark"))
     win.viewButton:SetText(all and Tr("Gesamt", "Total") or Tr("Sitzung", "Session"))
+    ShowStrength()
+    if zoomed then win.backButton:Show() else win.backButton:Hide() end
     win.foot:SetText(art and Foot(flown)
                      or Tr("Noch keine Kartendaten erfasst.", "No map data recorded yet."))
 end
@@ -423,7 +614,7 @@ end
 local function Hover()
     if type(GameTooltip) ~= "table" then return end
     local ok, zone, name = false, nil, nil
-    if win.canvas:IsMouseOver() and continent and not win.list:IsShown() and not win.choices:IsShown() then ok, zone, name = pcall(Under) end
+    if win.canvas:IsMouseOver() and continent and not zoomed and not win.list:IsShown() and not win.choices:IsShown() then ok, zone, name = pcall(Under) end
     if not ok or not zone then
         if hovered then hovered = nil; GameTooltip:Hide() end
         return
@@ -434,7 +625,7 @@ local function Hover()
     if value > 0 then
         figure = (metric == "time" or metric == "both") and row.time or (win.metricButton:GetText() or metric) .. " " .. string.format("%.0f", value)
     end
-    if metric == "flights" then figure = "" end
+    if metric == "flights" or metric == "moves" then figure = "" end
     if hovered == zone .. figure then return end
     hovered = zone .. figure
     GameTooltip:SetOwner(win.canvas, "ANCHOR_CURSOR")
@@ -450,7 +641,7 @@ local function SavePosition()
     if not s or not win then return end
     local ok, point, _, rel, x, y = pcall(win.GetPoint, win)
     if ok and ANCHORS[point] and ANCHORS[rel] and Finite(x) and Finite(y) then
-        s.map = { point = point, rel = rel, x = x, y = y, light = Light() }
+        s.map = { point = point, rel = rel, x = x, y = y, light = Light(), strength = Strength() }
     end
 end
 
@@ -475,9 +666,38 @@ local function SwitchLook()
     SafeRender()
 end
 
+local function SwitchStrength()
+    local n = Strength() % #STRENGTHS + 1
+    win.strength = n
+    local s = Settings()
+    if s then
+        s.map = type(s.map) == "table" and s.map or {}
+        s.map.strength = n
+    end
+    SafeRender()
+end
+
 local function CloseList()
     if win and win.list then win.list:Hide() end
     if win and win.choices then win.choices:Hide() end
+end
+
+local function Click()                    -- a click on the map while it shows the movement of a continent
+    if metric ~= "moves" or zoomed or not continent or not win.canvas:IsMouseOver() then return end
+    if win.list:IsShown() or win.choices:IsShown() then return end
+    local x, y = GetCursorPosition()
+    local scale = win.canvas:GetEffectiveScale()
+    local zone = Clicked(x / scale - win.canvas:GetLeft(), win.canvas:GetTop() - y / scale)
+    if zone then
+        zoomed = zone
+        SafeRender()
+    end
+end
+
+local function Back()
+    zoomed = nil
+    CloseList()
+    SafeRender()
 end
 
 local function Entry(list, i, width, onClick)
@@ -503,7 +723,7 @@ local function ToggleList()
     local ok, err = pcall(function()
         local list = Map.Continents(Map.Data())
         for i, one in ipairs(list) do
-            local b = Entry(win.list, i, LIST_W, function(self) chosen = self.map end)
+            local b = Entry(win.list, i, LIST_W, function(self) chosen, zoomed = self.map, nil end)
             b.map = one.id
             b:SetText((one.seconds > 0 and "* " or "") .. one.name)
             b:Show()
@@ -537,6 +757,7 @@ local function ToggleChoices()
 end
 
 local function SwitchView()               -- this session or everything counted
+    if metric == "moves" then return end      -- the movement is recorded as a total only
     all = not all
     SafeRender()
 end
@@ -584,7 +805,11 @@ local function Build()
     Try(f, "SetMovable", true)
     Try(f, "EnableMouse", true)
     Try(f, "RegisterForDrag", "LeftButton")
-    f:SetScript("OnDragStart", function() Try(win, "StartMoving") end)
+    f:SetScript("OnDragStart", function() dragged = true; Try(win, "StartMoving") end)
+    f:SetScript("OnMouseDown", function() dragged = false end)
+    f:SetScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" and not dragged then pcall(Click) end
+    end)
     f:SetScript("OnDragStop", function() Try(win, "StopMovingOrSizing") SavePosition() end)
     Try(f, "SetBackdrop", { bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
                             edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -601,6 +826,10 @@ local function Build()
     f.viewButton = Button(Tr("Sitzung", "Session"), 204, 80, SwitchView)
     f.metricButton = Button(Tr("Zeit", "Time"), CHOICE_X, CHOICE_W, ToggleChoices)
     f.lookButton = Button(Tr("Dunkel", "Dark"), CHOICE_X + CHOICE_W + 4, 80, SwitchLook)
+    f.strengthButton = Button("", CHOICE_X + CHOICE_W + 88, 90, SwitchStrength)
+    f.strengthButton:Hide()
+    f.backButton = Button(Tr("Zurueck", "Back"), CHOICE_X + CHOICE_W + 182, 80, Back)
+    f.backButton:Hide()
     f.canvas = CreateFrame("Frame", nil, f)
     f.canvas:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -TOP)
     Try(f.canvas, "SetClipsChildren", true)

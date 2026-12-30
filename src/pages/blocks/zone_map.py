@@ -142,10 +142,13 @@ def _updates(payload, view):
 
 
 def render(payload, view=None, slot=None, **_) -> str:
-    """The whole block, or "" when no zone has a place on a map and there is no flight. Reads the payload only."""
+    """The whole block, or "" when no zone has a place on a map, there is no flight and no movement map. Reads the payload only."""
     zones = payload.get("zones") or {}
+    href = (payload.get("movemap") or {}).get("href")
+    move = f'<div class="note" id="mapMove"><a href="{esc(href)}">{esc(ui(payload, "movemap_link"))}</a></div>' if href else ""
     if not zones.get("chars") or not payload.get("chars") or not _map_ids(payload):
-        return ""
+        return (f'<details class="rates" id="map">\n  <summary id="mapTitle">{esc(ui(payload, "map_title"))}</summary>\n  {move}\n</details>'
+                if move else "")
     dots, off, _rows = _state(payload, view or View(payload))
     defs = zones.get("maps") or {}
     figures = []
@@ -165,7 +168,7 @@ def render(payload, view=None, slot=None, **_) -> str:
     return (
         '<details class="rates" id="map">\n'
         f'  <summary id="mapTitle">{esc(ui(payload, "map_title"))}</summary>\n'
-        f'  {choice}\n'
+        f'  {move}{choice}\n'
         f'  <div class="gnone" id="mapNone"{" hidden" if shown else ""}>{"" if shown else esc(ui(payload, "map_none"))}</div>\n'
         f'  <div id="mapWrap">{"".join(figures)}</div>\n'
         f'  <div class="mapkey" id="mapKey">{esc(ui(payload, "map_less"))}<i></i>{esc(ui(payload, "map_more"))}</div>\n'

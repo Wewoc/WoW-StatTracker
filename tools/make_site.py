@@ -102,9 +102,9 @@ IN_GAME = (
       "entzauberte Materialien. Der Knopf <em>Details</em> listet es für diese Sitzung oder insgesamt.")),
     (("Map of where you were", "Karte, wo du warst"),
      ("The button <em>Map</em> opens the continents in grey with your zones lit up from yellow (little) to red (much), by time or by what "
-      "you gathered, and your flight routes as lines.",
+      "you gathered, your flight routes as lines and, under <em>Movement</em>, where you moved.",
       "Der Knopf <em>Karte</em> öffnet die Kontinente in Grau, deine Zonen leuchten von Gelb (wenig) bis Rot (viel), nach Zeit oder nach "
-      "dem Gesammelten, dazu deine Flugrouten als Linien.")),
+      "dem Gesammelten, dazu deine Flugrouten als Linien und unter <em>Bewegung</em>, wo du unterwegs warst.")),
 )
 
 ON_PC = (
@@ -114,9 +114,10 @@ ON_PC = (
       "Zeile sehen.")),
     (("Zones and heat map", "Zonen und Heatmap-Karte"),
      ("A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red and your "
-      "flight routes.",
+      "flight routes. The movement map shows zone by zone, on the minimap of the game, where you moved and how much of it on a mount.",
       "Eine Tabelle mit Zeit und Gesammeltem je Zone und eine Karte der Kontinente, auf der die besuchten Zonen von Gelb bis Rot "
-      "eingefärbt sind, mit deinen Flugrouten.")),
+      "eingefärbt sind, mit deinen Flugrouten. Die Bewegungskarte zeigt Zone für Zone auf der Minikarte des Spiels, wo du unterwegs warst "
+      "und wie viel davon auf dem Mount.")),
     (("Gold, kills and deaths per hour", "Gold, Kills und Tode pro Stunde"),
      ("Rates per hour played for each character and as a total, and what was added since an earlier scan. If a number cannot be worked "
       "out, the page says why.",

@@ -128,6 +128,7 @@ local function Zone()                           -- "m<id>", name; or nil when no
     end
     return nil
 end
+Gather.Zone = Zone                              -- StatTrackerMoves.lua counts on the same zone maps
 
 local function Where()
     if Read(UnitOnTaxi, "player") then return "taxi", (Read(GetLocale) == "deDE") and "Reisezeit" or "Travel" end

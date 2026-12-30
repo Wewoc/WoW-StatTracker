@@ -27,6 +27,7 @@ EXTRA_PATHS = ["src"]
 DATA_FILES = [
     ("src/template.html", "."),
     ("src/history.html", "."),
+    ("src/movemap.html", "."),
     ("src/updater_helper.ps1", "."),
 ]
 

@@ -10,7 +10,7 @@ import pytest
 from core import theme
 
 SRC = Path(__file__).resolve().parent.parent / "src"
-PAGES = {"stats page": SRC / "template.html", "history page": SRC / "history.html"}
+PAGES = {"stats page": SRC / "template.html", "history page": SRC / "history.html", "movement map": SRC / "movemap.html"}
 
 
 @pytest.mark.parametrize("number", sorted(theme.THEMES))

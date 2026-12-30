@@ -588,3 +588,21 @@ def test_a_value_the_reader_cannot_read_in_the_sessions_variable_stops_the_whole
         import_file(tmp_path, path)
     assert "StatTracker.lua" in str(exc.value)
     assert not (tmp_path / "wow_stats.db").exists() and not (tmp_path / "out.html").exists()
+
+
+# ------------------------------------------------------------------ a fourth variable in the file (StatTrackerMoves, movement)
+# The addon keeps where a character moved in its own variable StatTrackerMoves. It is read apart from the scans: it must not change what they give.
+MOVES_TEXT = ('StatTrackerMoves = { ["version"] = 1, ["source"] = "1794501092-000042", ["chars"] = { ["Alice-Realm"] = '
+              '{ ["m1440:200x133"] = { ["foot"] = "100,66,7;101,66,2" } } }, ["art"] = { ["m1440"] = { ["width"] = 1002, '
+              '["tiles"] = { 101, 102 }, ["explored"] = { ["1:2:300:200"] = { ["x"] = 1, ["files"] = { 7 } } } } } }')
+
+
+def test_a_fourth_variable_in_the_file_does_not_change_the_import(tmp_path):
+    alone, four = tmp_path / "alone", tmp_path / "four"
+    alone.mkdir()
+    four.mkdir()
+    import_file(alone, file_lua(alone, scan_lua("2026-10-03 10:00:00")))
+    path = file_lua(four, scan_lua("2026-10-03 10:00:00"))
+    path.write_text(path.read_text(encoding="utf-8") + "\n" + MOVES_TEXT, encoding="utf-8")
+    import_file(four, path)
+    assert database_rows(four) == database_rows(alone)

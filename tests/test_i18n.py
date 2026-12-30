@@ -11,7 +11,7 @@ from core import i18n
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 NAME_PREFIXES = ("class_", "race_", "standing_", "slot_", "itemstat_", "track_")
-TEMPLATES = ("template.html", "history.html")          # the pages whose texts come from the html_* keys
+TEMPLATES = ("template.html", "history.html", "movemap.html")          # the pages whose texts come from the html_* keys
 BLOCKS = SRC / "pages" / "blocks"                       # the block modules read html_* texts as ui(payload, "name")
 
 
@@ -63,6 +63,8 @@ def test_every_key_is_used_somewhere():
     unused = []
     for key in i18n._STRINGS:
         if key.startswith("html_"):
+            if key.startswith("html_movemap_way_") and 'UI["movemap_way_" + w]' in template:     # read by the way of moving
+                continue
             if f"UI.{key[len('html_'):]}" not in template and key[len('html_'):] not in _block_texts():
                 unused.append(key)
         elif key.startswith("unit_"):

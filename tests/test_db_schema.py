@@ -184,11 +184,14 @@ V6_TABLES = ["gather_item_defs", "session_gather", "session_gather_items", "sess
 V7_TABLES = ["map_defs", "zone_places"]
 V8_TABLES = ["zone_areas"]
 V9_TABLES = ["flight_routes", "session_flights"]
+V10_TABLES = ["movement", "movement_art", "movement_layers"]
+V11_TABLES = ["movement_world"]
 
 
-def test_a_new_database_has_the_tables_of_schema_3_and_5_to_9(tmp_path):
+def test_a_new_database_has_the_tables_of_schema_3_and_5_to_11(tmp_path):
     db_schema.init_db(tmp_path / "new.db").close()
-    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES, *V6_TABLES, *V7_TABLES, *V8_TABLES, *V9_TABLES])
+    assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES, *V6_TABLES, *V7_TABLES, *V8_TABLES, *V9_TABLES,
+                                                          *V10_TABLES + V11_TABLES])
 
 
 def make_v4(path, monkeypatch):

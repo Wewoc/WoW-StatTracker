@@ -5,7 +5,8 @@
 -- hide or lock the window), the settings of the window as check boxes (locked, coloured, which rows are shown), the link to the project page
 -- in a field to copy from, and below it what the desktop app is and what it is good for.
 -- It keeps no saved data of its own: the check boxes read and write through Live.IsLocked / SetLocked, Live.RowShown / SetRowShown and
--- Live.IsColored / SetColored (StatTrackerWindow.lua). A check box is built from plain textures, not from a template of the client (those
+-- Live.IsColored / SetColored (StatTrackerWindow.lua), and the switch of the recording of movement through ns.Moves.IsOn / SetOn
+-- (StatTrackerMoves.lua). A check box is built from plain textures, not from a template of the client (those
 -- differ between Retail and Forever); the statistics are named with Live.StatLabel when the page is shown, not before.
 -- Everything is built inside pcall at ADDON_LOADED. A client without the settings API gets no page and nothing else changes; a step that
 -- fails is told once in the chat (the window and /statlive do not depend on this page).
@@ -151,8 +152,22 @@ local function BuildSettings(panel, above)
     return last
 end
 
+-- The switch of the recording of movement, under `above`; returns its box, or nil when the addon has no such part.
+local function BuildMoves(panel, above)
+    local moves = ns.Moves
+    if type(moves) ~= "table" or not (Have(moves.IsOn) and Have(moves.SetOn)) then return nil end
+    local cb = Checkbox(panel, Tr("Bewegungen fuer die Karte aufzeichnen", "Record movement for the map"), moves.IsOn, moves.SetOn,
+        Tr("Merkt sich je Zone, wo du unterwegs warst und wie (zu Fuss, Mount, Gestalt ...). Bleibt auf deinem Rechner. Alles loeschen: /statmoves reset.",
+           "Remembers per zone where you moved and how (on foot, mount, form ...). Stays on your computer. Delete all of it: /statmoves reset."))
+    cb:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -12)
+    cb:SetChecked(moves.IsOn() and true or false)
+    panel.moveBox = cb
+    return cb
+end
+
 -- The boxes show what is saved (a command in the chat may have changed it) and the statistics their names from the game.
 local function RefreshSettings(panel)
+    if panel.moveBox then panel.moveBox:SetChecked(panel.moveBox.get() and true or false) end
     if not panel.boxes then return end
     RefreshStates(panel)
     if Have(Live.StatLabel) then
@@ -188,6 +203,8 @@ local function Build()
 
     local ok, last = pcall(BuildSettings, panel, previous)       -- a failure here costs only this block
     if not ok then Problem(last) elseif last then previous = last end
+    local built, box = pcall(BuildMoves, panel, previous)
+    if not built then Problem(box) elseif box then previous = box end
     panel:SetScript("OnShow", function(self)
         local shown, err = pcall(RefreshSettings, self)
         if not shown then Problem(err) end

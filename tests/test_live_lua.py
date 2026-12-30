@@ -613,11 +613,12 @@ def test_every_file_of_the_toc_exists_and_all_variables_are_declared():
     files = [line.strip() for line in toc.splitlines() if line.strip() and not line.startswith("#")]
     assert files == ["StatTracker.lua", "StatTrackerLive.lua", "StatTrackerWindow.lua", "StatTrackerOptions.lua",
                      "StatTrackerSessions.lua",
-                     "StatTrackerGather.lua", "StatTrackerDetails.lua", "StatTrackerMap.lua"]     # scan, live part, window, options, sessions, zones, details, map
+                     "StatTrackerGather.lua", "StatTrackerDetails.lua", "StatTrackerMap.lua",
+                     "StatTrackerMoves.lua"]        # scan, live part, window, options, sessions, zones, details, map, movement
     assert all((ADDON_DIR / name).is_file() for name in files)
     assert sorted(p.name for p in ADDON_DIR.glob("*.lua")) == sorted(files)     # no Lua file the toc does not list
     declared = re.search(r"(?m)^## SavedVariables:\s*(.+)$", toc).group(1)
-    assert [name.strip() for name in declared.split(",")] == ["StatTrackerDB", "StatTrackerUI", "StatTrackerSessions"]
+    assert [name.strip() for name in declared.split(",")] == ["StatTrackerDB", "StatTrackerUI", "StatTrackerSessions", "StatTrackerMoves"]
 
 
 # ---------------------------------------------------------------- the window (StatTrackerWindow.lua)
@@ -1528,6 +1529,48 @@ def test_the_page_is_built_when_this_addon_has_loaded_not_when_another_one_has()
     assert lua.eval("#REGISTERED") == 0
     lua.execute('Fire("ADDON_LOADED", "StatTracker"); Fire("ADDON_LOADED", "StatTracker")')
     assert lua.eval("#REGISTERED") == 1                              # and once only
+
+
+def page_with_moves(saved="StatTrackerMoves = nil", locale="enUS"):
+    """The page as built with StatTrackerMoves.lua in the addon."""
+    lua = window_start(locale)
+    lua.execute(f"{saved}; FRAMES = {{}}; REGISTERED = {{}}; NS = {{}}")
+    for path in (LIVE, WINDOW, OPTIONS, ADDON_DIR / "StatTrackerMoves.lua"):
+        load(lua, path)("StatTracker", lua.globals().NS)
+    lua.execute('Fire("ADDON_LOADED", "StatTracker")')
+    return lua
+
+
+def click_move_box(lua):
+    lua.execute("local b = NS.Live.optionsPanel.moveBox; b:SetChecked(not b:GetChecked()); b.scripts.OnClick(b)")
+
+
+def test_the_page_has_a_switch_for_the_recording_of_movement_below_the_window_settings():
+    lua = page_with_moves()
+    assert lua.eval("NS.Live.optionsPanel.moveBox.caption.text") == "Record movement for the map"
+    assert lua.eval("NS.Live.optionsPanel.moveBox:GetChecked()") is True and lua.eval("#NS.Live.optionsPanel.boxes") == 13
+    assert lua.eval("NS.Live.optionsPanel.moveBox.points[1][2] == NS.Live.optionsPanel.boxes[11]")
+    assert lua.eval("NS.Live.optionsPanel.linkLabel.points[1][2] == NS.Live.optionsPanel.moveBox")
+    click_move_box(lua)
+    assert lua.eval("StatTrackerMoves.off") is True and lua.eval("NS.Moves.IsOn()") is False
+    click_move_box(lua)
+    assert lua.eval("StatTrackerMoves.off") is None
+
+
+def test_the_movement_switch_shows_what_is_saved_and_leaves_data_of_a_newer_addon():
+    lua = page_with_moves("StatTrackerMoves = { version = 1, off = true }")
+    assert lua.eval("NS.Live.optionsPanel.moveBox:GetChecked()") is False
+    lua.execute("StatTrackerMoves.off = nil; local p = NS.Live.optionsPanel; p.scripts.OnShow(p)")      # changed by the command in the chat
+    assert lua.eval("NS.Live.optionsPanel.moveBox:GetChecked()") is True
+    lua = page_with_moves("StatTrackerMoves = { version = 2 }")
+    click_move_box(lua)
+    assert lua.eval("NS.Live.optionsPanel.moveBox:GetChecked()") is True and lua.eval("StatTrackerMoves.off") is None
+    assert any("newer addon" in line for line in chat_lines(lua))
+
+
+def test_the_movement_switch_is_in_german_for_a_german_client():
+    lua = page_with_moves(locale="deDE")
+    assert lua.eval("NS.Live.optionsPanel.moveBox.caption.text") == "Bewegungen fuer die Karte aufzeichnen"
 
 
 # ---------------------------------------------------------------- the settings of the window on that page (check boxes)

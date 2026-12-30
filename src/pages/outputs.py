@@ -10,7 +10,7 @@
 # The icons and the history pages are extras: a failure there becomes a warning line and never stops the import
 # or the stats page. build_outputs makes all of them in their order (icons, history pages, stats page) for a connection;
 # rebuild_outputs does the same from the database alone, without the SavedVariables file and without writing to the
-# database. Needs page_payload, layout, paths, i18n, stat_history, wow_icons and map_art (the pictures of the map). Moved out of stat_parser.py; rules unchanged.
+# database. Needs page_payload, layout, paths, i18n, stat_history, wow_icons, map_art (the pictures of the map) and move_map (the movement map). Moved out of stat_parser.py; rules unchanged.
 
 import base64
 import json
@@ -23,6 +23,7 @@ from core import paths
 from core.i18n import t
 from game import map_art
 from game import wow_icons
+from pages import move_map
 from pages import page_payload
 from pages import stat_history
 from pages.blocks import layout
@@ -48,7 +49,8 @@ def write_snapshot(view, out_path, when):
     """Writes the stats page as the window shows it now (the ticked characters, the state and the controls of the blocks in `view`): the same blocks, in
     a file that works without the program. The page does not talk to Python there, so its controls are locked (the script of the page does that when it
     finds no bridge) and a line in the head says it is a snapshot (payload field `snapshot`, `when` is the time as text). The View given is not changed."""
-    write_html(dict(view.payload, snapshot={"when": when}), out_path, view.snapshot())
+    payload = {name: value for name, value in view.payload.items() if name != "movemap"}       # a snapshot is one file: no map pages
+    write_html(dict(payload, snapshot={"when": when}), out_path, view.snapshot())
 
 
 # ------------------------------------------------------------- item icons
@@ -126,6 +128,23 @@ def add_map_images(conn, payload, icons_dir, game_dir=None, product=None, extrac
     return lines
 
 
+def add_move_map(conn, payload, html_path, icons_dir=None, game_dir=None, product=None):
+    """Brings the pages of the movement map up to date (move_map.write) and puts the link to them into payload["movemap"]. Returns lines to
+    print. A failure never stops the stats page: it becomes a warning line and the page has no link."""
+    try:
+        link, lines = move_map.write(conn, payload, html_path, icons_dir, game_dir, product)
+    except Exception as exc:     # a bug or an odd installation must not cost the page
+        lines = [t("parse_warn_maps", error=f"{type(exc).__name__}: {exc}")]
+        try:
+            move_map.remove(html_path)       # an old page may still show a character who is kept off the page by now
+        except OSError as left:
+            lines.append(t("parse_warn_maps", error=f"{type(left).__name__}: {left}"))
+        return lines
+    if link:
+        payload["movemap"] = link
+    return lines
+
+
 # ------------------------------------------------------------- history pages
 def update_history_pages(conn, history_dir, html_path, changed, icons_dir=None, hidden=None):
     """Brings the history pages of the characters up to date (stat_history.write_pages) and returns
@@ -197,6 +216,7 @@ def build_outputs(conn, html_path, changed, history_dir=None, icons_dir=None, ga
                               if history_dir else (None, []))
     payload = page_payload.build_payload(conn, history=history, top5=top5, rules=rules)
     map_lines = add_map_images(conn, payload, icons_dir, game_dir, product)
+    map_lines += add_move_map(conn, payload, html_path, icons_dir, game_dir, product)
     write_html(payload, Path(html_path))
     return payload, icon_lines + history_lines + map_lines
 

@@ -12,7 +12,8 @@ the rows and the corner on a plain background, with a system font. Nothing of a 
 
 Two more illustrations of the addon are made the same way: details-<lang>.png (the window behind the button "Details", its rows from
 `Details.Table` of StatTrackerDetails.lua over invented zones) and, with --demo, addonmap-<lang>.png (the window behind the button "Map": the grey
-continent and the zone outlines that tools/make_demo.py --maps-from-game read into <demo folder>/<lang>/maps/, lit by the same invented zones).
+continent and the zone outlines that tools/make_demo.py --maps-from-game read into <demo folder>/<lang>/maps/, lit by the same invented zones)
+and movement-<lang>.png (the same window showing "Movement" in one zone, with the invented walks of make_demo.DEMO_WALKS).
 
 Usage (from the repository root):
   .venv-build/Scripts/python.exe tools/make_live_shot.py --out <folder>            # live-en.png and live-de.png
@@ -338,6 +339,44 @@ def draw_map(lang, demo, path, continent=1415):
     return _save(image, p, path)
 
 
+MOVE_ZONE = "m1413"                                   # the zone of the picture of the movement: the painted map with what is discovered
+
+
+def draw_movement(lang, demo, path):
+    """The map window showing "Movement" in one zone: the painted zone map that the demo run read and the invented ways of the demo character on
+    it, yellow (little) to red (much), as blocks like the addon's."""
+    pictures = sorted(Path(demo).glob(f"{lang}/maps/zones-*/zone-{MOVE_ZONE}-*.png"))
+    if not pictures:
+        raise SystemExit(f"No zone picture of {MOVE_ZONE} below {demo}: run tools/make_demo.py with --maps-from-game first.")
+    art = QImage(str(pictures[0]))
+    map_w, map_h = 701.4, 701.4 * art.height() / art.width()
+    width, height = round(map_w) + 20, round(map_h) + 82
+    image, p = _window(width, height, f"StatTracker - {'Karte' if lang == 'de' else 'Map'}: {CHAR_NAME}-{CHAR_REALM}")
+    name = make_demo.DEMO_ZONES[MOVE_ZONE][LANGS.index(lang)]
+    words = ("Gesamt", "Bewegung", "Dunkel", "Staerke 2", "Zurueck") if lang == "de" else ("Total", "Movement", "Dark", "Strength 2", "Back")
+    x = MARGIN + 10
+    for n, (text, w) in enumerate(zip((name,) + words, (150, 80, 110, 70, 90, 80))):
+        _button(p, QRectF(x, MARGIN + 28, w, 20), text, pressed=n == 1)
+        x += w + 6
+    target = QRectF(MARGIN + 10, MARGIN + 52, map_w, map_h)
+    p.drawImage(target, art)
+    p.fillRect(target, QColor(0, 0, 0, 150))                    # the dark look of the addon
+    cells = {}
+    for key, zone, _way, places, times in make_demo.DEMO_WALKS:
+        if key == f"{CHAR_NAME}-{CHAR_REALM}" and zone == MOVE_ZONE:
+            for cell in make_demo._walk_cells(places):
+                cells[cell] = cells.get(cell, 0) + times
+    top = max(cells.values())
+    wide, high = map_w / make_demo.GRID, map_h / make_demo.ROWS
+    for (column, row), times in cells.items():
+        color = _heat((times / top) ** 0.5)
+        color.setAlphaF(0.2 + (0.55 - 0.2) * (times / top) ** 0.5)          # as solid as strength 2 of the addon
+        p.fillRect(QRectF(target.left() + column * wide - 0.3, target.top() + row * high - 0.3, wide + 0.6, high + 0.6), color)
+    p.setPen(QColor(150, 150, 150))
+    p.drawText(QPointF(MARGIN + 10, MARGIN + height - 11), "Gelb wenig, rot viel. Alle aufgezeichneten Wege." if lang == "de" else "Yellow little, red much. All recorded ways.")
+    return _save(image, p, path)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", required=True, type=Path, help="folder for the pictures")
@@ -353,6 +392,8 @@ def main(argv=None):
         if args.demo:
             size = draw_map(lang, args.demo, args.out / f"addonmap-{lang}.png")
             print(f"addonmap-{lang}.png {size[0]} x {size[1]}")
+            size = draw_movement(lang, args.demo, args.out / f"movement-{lang}.png")
+            print(f"movement-{lang}.png {size[0]} x {size[1]}")
     return 0
 
 
