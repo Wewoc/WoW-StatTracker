@@ -21,7 +21,7 @@ LANGS = ("en", "de")
 SITE = "https://wewoc.github.io/WoW-StatTracker/"
 ADDRESS = {"en": SITE, "de": SITE + "de/"}
 REPO = "https://github.com/Wewoc/WoW-StatTracker"
-RELEASED_VERSION = "0.5.1"      # the newest release with a download; app_info.APP_VERSION may be ahead of it
+RELEASED_VERSION = "0.5.2"      # the newest release with a download; app_info.APP_VERSION may be ahead of it
 CURSEFORGE = "https://www.curseforge.com/wow/addons/stattracker"
 
 TITLE = ("StatTracker - WoW addon and tool to track and compare your characters",

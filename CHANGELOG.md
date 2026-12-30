@@ -8,7 +8,6 @@
 - Note: the names of the flight points come from addon 0.6.2. Routes already recorded get them while you play, nothing has to be flown again.
 - Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
 - Note: the figures are known per session only and are spread evenly over its time. Gold is everything received, also from sales and mail.
-- Note: this version has no download; it comes with the next release.
 
 ## 0.5.1
 
