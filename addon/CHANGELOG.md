@@ -6,7 +6,7 @@ The lines of a chapter become the changelog of an addon release.
 ## 0.6.2
 
 - New: flight routes carry the names of the flight points at start and destination, also routes recorded earlier
-- Note: the names are shown by the next release of the desktop program
+- Note: the desktop program 0.5.2 shows the names
 
 ## 0.6.1
 
