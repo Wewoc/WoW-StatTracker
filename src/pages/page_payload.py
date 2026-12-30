@@ -123,13 +123,23 @@ def sessions_payload(conn, keys):
     return result
 
 
+HEAT_STATS = {98: "quests", 107: "kills", 60: "deaths"}      # statistic id -> the name of the value in the heatmaps
+
+
 def heat_payload(conn, keys):
-    """The play time of the characters of the page per weekday and hour and per day (heat_rules.heat). None without sessions, also for a database
-    from before schema 5, which is only read."""
+    """The play time of the characters of the page per weekday and hour and per day, with the gold received and the growth of the statistics of
+    HEAT_STATS in the sessions (heat_rules.heat). None without sessions, also for a database from before schema 5, which is only read."""
     if not set(SESSION_COLUMNS) <= {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
         return None
-    rows = conn.execute("SELECT char_key, started_at, stopped_at FROM sessions")
-    return heat_rules.heat((start, stop) for key, start, stop in rows if key in keys)
+    growth = {}
+    marks = ", ".join("?" * len(HEAT_STATS))
+    for session, stat, start, stop in conn.execute(
+            f"SELECT session_id, stat_id, start_value, stop_value FROM session_stats WHERE stat_id IN ({marks})", tuple(HEAT_STATS)):
+        if start is not None and stop is not None:
+            growth.setdefault(session, {})[HEAT_STATS[stat]] = stop - start
+    rows = conn.execute("SELECT session_id, char_key, started_at, stopped_at, money_gained FROM sessions ORDER BY session_id")
+    return heat_rules.heat((start, stop, dict(growth.get(session, {}), gold=gained), key)
+                           for session, key, start, stop, gained in rows if key in keys)
 
 
 def _flights(conn, keys):

@@ -8,23 +8,20 @@ pages link to each other (hreflang). Never edit the written files by hand: chang
   python tools/make_site.py
 
 Every text stands here as a pair (English, German). tests/test_docs_site.py checks that the files on disk are the ones this writes.
-The version in the data for search engines is app_info.APP_VERSION, so run it again after a version change.
+The version in the data for search engines is RELEASED_VERSION, the newest release with a download (a version without one must not raise it),
+so raise it with every release and run this again.
 """
 import html
 import json
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-
-from core import app_info  # noqa: E402
-
 DOCS = ROOT / "docs"
 LANGS = ("en", "de")
 SITE = "https://wewoc.github.io/WoW-StatTracker/"
 ADDRESS = {"en": SITE, "de": SITE + "de/"}
 REPO = "https://github.com/Wewoc/WoW-StatTracker"
+RELEASED_VERSION = "0.5.1"      # the newest release with a download; app_info.APP_VERSION may be ahead of it
 CURSEFORGE = "https://www.curseforge.com/wow/addons/stattracker"
 
 TITLE = ("StatTracker - WoW addon and tool to track and compare your characters",
@@ -265,7 +262,7 @@ def _page(lang):
 
     schema = {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "StatTracker", "description": t(DESCRIPTION),
               "url": ADDRESS[lang], "applicationCategory": "GameApplication", "operatingSystem": "Windows 10, Windows 11",
-              "softwareVersion": app_info.APP_VERSION, "inLanguage": lang, "downloadUrl": REPO + "/releases/latest",
+              "softwareVersion": RELEASED_VERSION, "inLanguage": lang, "downloadUrl": REPO + "/releases/latest",
               "image": SITE + f"images/stats-{lang}.png", "isAccessibleForFree": True, "license": REPO + "/blob/main/LICENSE",
               "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": {"@type": "Person", "name": "Wewoc"}}
     word = lambda en, de: (en, de)[i]

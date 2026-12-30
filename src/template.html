@@ -88,6 +88,12 @@
   .heat td.off, .heat tr:hover td.off { background: none; }
   .heat i { display: block; width: 14px; height: 14px; border-radius: 2px; background: var(--gold); }
   .heat i.h1 { opacity: .3; }  .heat i.h2 { opacity: .5; }  .heat i.h3 { opacity: .75; }
+  #heat > input { margin: 10px 2px 0 0; }   /* what the two heatmaps show: the play time or a value of the sessions */
+  #heat > label { color: var(--fg); font-size: .85rem; margin-right: 14px; cursor: pointer; }
+  .hm { display: none; }
+  .heat tbody th { white-space: nowrap; }   /* the names of the characters */
+  #heatm_time:checked ~ .hm-time, #heatm_gold:checked ~ .hm-gold, #heatm_quests:checked ~ .hm-quests,
+  #heatm_kills:checked ~ .hm-kills, #heatm_deaths:checked ~ .hm-deaths { display: block; }
   .pmt { display: none; width: auto; }   /* the time played: the class against the race, the faction or the realm */
   #pmWrap { max-height: none; }
   .pmt td.num { min-width: 84px; white-space: nowrap; }

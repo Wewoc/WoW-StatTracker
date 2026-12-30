@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from core import app_info
+
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 PAGES = {"en": (DOCS / "index.html").read_text(encoding="utf-8"), "de": (DOCS / "de" / "index.html").read_text(encoding="utf-8")}
@@ -29,6 +31,11 @@ def used(lang):
 def test_the_files_are_the_ones_the_tool_writes():
     for name, text in make_site.build().items():
         assert (DOCS / name).read_text(encoding="utf-8") == text, f"{name}: run python tools/make_site.py"
+
+
+def test_the_version_for_search_engines_is_not_ahead_of_the_app():
+    number = lambda text: tuple(map(int, text.split(".")))
+    assert number(make_site.RELEASED_VERSION) <= number(app_info.APP_VERSION)
 
 
 def test_every_referenced_image_exists_and_every_image_is_used():

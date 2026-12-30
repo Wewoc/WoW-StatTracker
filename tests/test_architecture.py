@@ -73,7 +73,7 @@ LEAF_MODULES = {
     "reputation": {"markup", "view", "numfmt", "rep_rules"},
     "footer": {"markup"},
     "sessions": {"markup", "numfmt"},
-    "heatmaps": {"markup"},
+    "heatmaps": {"markup", "numfmt", "heat_rules"},
     "recent": {"markup", "numfmt"},
     "zones": {"markup", "view", "numfmt", "zone_rules"},
     "zone_map": {"markup", "view", "numfmt", "zone_rules"},

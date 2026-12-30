@@ -72,3 +72,63 @@ def test_the_names_of_days_and_months_are_complete():
     for lang in ("de", "en"):
         texts = i18n.html_strings(lang)
         assert len(texts["heat_weekdays"].split(",")) == 7 and len(texts["heat_months"].split(",")) == 12
+
+
+def with_rates(**rates):
+    data = payload(lang="de")
+    empty = [[None] * 24 for _ in range(7)]
+    for name, (squares, days) in rates.items():
+        week = [list(hours) for hours in empty]
+        for (day, hour), value in squares.items():
+            week[day][hour] = value
+        data["heat"].setdefault("rates", {})[name] = {"week": week, "days": days}
+    return data
+
+
+def test_without_values_there_is_no_choice():
+    html = heatmaps.render(payload())
+    assert "heatm" not in html and 'class="hm' not in html
+
+
+def test_a_button_and_two_heatmaps_per_value_that_the_sessions_know():
+    html = heatmaps.render(with_rates(deaths=({}, {"2026-12-16": 2}), gold=({(0, 9): 123456}, {"2026-12-16": 50000})))
+    assert re.findall(r'id="heatm_(\w+)"', html) == ["time", "gold", "deaths"]          # the order of the buttons, only what is known
+    assert 'id="heatm_time" checked' in html and html.count(" checked") == 1
+    assert 'title="Mo 09:00 · 12,35\xa0g pro Std."' in html and "Mi 2026-12-16 · 5,00\xa0g" in html
+    assert rows(html, "heatWeek_gold")[0][10] == "<td></td>"
+
+
+def test_a_known_zero_says_zero_without_a_colour_and_too_few_sessions_say_so():
+    html = heatmaps.render(with_rates(quests=({(0, 9): 0, (0, 10): 4}, {"2026-12-16": 0}), kills=({}, {"2026-12-16": 7})))
+    table = rows(html, "heatWeek_quests")
+    assert table[0][9] == '<td title="Mo 09:00 · 0 pro Std."></td>'
+    assert table[0][10].endswith('<i class="h4"></i></td>')
+    assert 'id="heatWeek_kills"' not in html and "Noch in keinem Feld 3 Sitzungen." in html
+    assert rows(html, "heatDays_kills")[2][0].endswith('<i class="h4"></i></td>')
+
+
+def test_the_template_shows_the_heatmaps_of_the_chosen_button():
+    template = TEMPLATE.read_text(encoding="utf-8")
+    for name in ("time", *heatmaps.METRICS):
+        assert f"#heatm_{name}:checked ~ .hm-{name}" in template
+
+
+def test_a_row_per_character_with_sessions_and_a_column_per_week():
+    data = payload(days={"2026-12-16": 3600, "2026-12-28": 60})
+    data["chars"] = [{"key": "A-", "label": "Anna"}, {"key": "B-", "label": "<Bo>"}, {"key": "C-"}]
+    data["heat"]["chars"] = {"B-": {"2026-12-14": 3600}, "A-": {"2026-12-28": 900}}
+    html = heatmaps.render(data)
+    table = rows(html, "heatChars")
+    assert len(table) == 2 and all(len(cells) == 3 for cells in table)          # no row for C without a session, in the order of the page
+    assert html.index(">Anna</th>") < html.index(">&lt;Bo&gt;</th>")
+    assert table[0][:2] == ["<td></td>", "<td></td>"] and 'class="h1"' in table[0][2]
+    assert 'title="&lt;Bo&gt; · Woche ab 2026-12-14 · 1\xa0Std. 0\xa0Min."' in table[1][0]
+
+
+def test_the_character_heatmap_follows_the_buttons():
+    data = with_rates(gold=({}, {"2026-12-16": 50000}))
+    data["heat"]["chars"] = {"A-": {"2026-12-14": 60}}
+    data["heat"]["rates"]["gold"]["chars"] = {"A-": {"2026-12-14": 50000}}
+    html = heatmaps.render(data)
+    assert "A- · Woche ab 2026-12-14 · 5,00\xa0g" in html.split('class="hm hm-gold"')[1]
+    assert 'id="heatChars_gold"' not in html.split('class="hm hm-gold"')[0]

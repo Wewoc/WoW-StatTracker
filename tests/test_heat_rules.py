@@ -98,3 +98,56 @@ def test_no_field_without_sessions_and_for_an_older_database(tmp_path):
     conn.execute("DROP TABLE session_stats")
     conn.execute("DROP TABLE sessions")
     assert "heat" not in page_payload.build_payload(conn, "en")
+
+
+def test_values_are_an_average_per_hour_for_a_square_and_a_sum_for_a_day():
+    monday = [(at(2026, 12, d, 9), at(2026, 12, d, 10), {"gold": g}) for d, g in ((14, 100), (21, 200), (28, 600))]
+    result = heat_rules.heat(monday)
+    gold = result["rates"]["gold"]
+    assert gold["week"][0][9] == 300 and gold["week"][0][10] is None
+    assert gold["days"] == {"2026-12-14": 100, "2026-12-21": 200, "2026-12-28": 600}
+    assert heat_rules.heat(monday[:2])["rates"]["gold"]["week"][0][9] is None       # two sessions are too few for an average
+    assert heat_rules.MIN_SESSIONS == 3
+
+
+def test_a_value_is_spread_over_the_time_of_its_session():
+    result = heat_rules.heat([(at(2026, 12, 14, 23), at(2026, 12, 15, 2), {"kills": 90})] * 3)
+    kills = result["rates"]["kills"]
+    assert kills["days"] == {"2026-12-14": 90, "2026-12-15": 180}
+    assert kills["week"][0][23] == kills["week"][1][1] == 30
+
+
+def test_an_unknown_or_fallen_value_does_not_count_and_is_not_zero():
+    hour = (at(2026, 12, 14, 9), at(2026, 12, 14, 10))
+    result = heat_rules.heat([hour + ({"gold": None, "deaths": -4},), hour, hour + ({"deaths": 0},)])
+    assert set(result["rates"]) == {"deaths"}
+    assert result["rates"]["deaths"]["days"] == {"2026-12-14": 0}                   # a known 0 stays a 0
+    assert result["rates"]["deaths"]["week"][0][9] is None                          # one session knows it, not three
+    assert "rates" not in heat_rules.heat([hour])
+
+
+def test_the_payload_carries_gold_and_the_growth_of_the_statistics(tmp_path):
+    conn = database(tmp_path / "s.db")
+    variable = records(("A-", at(2026, 12, 14, 9), 3600), ("B-", at(2026, 12, 15, 9), 3600))
+    variable["sessions"][1].update(money={"start": 5, "stop": 8, "gained": 7, "spent": 4},
+                                   stats={98: {"start": 10, "stop": 12}, 107: {"start": 50}, 60: {"start": 9, "stop": 2}, 328: {"start": 1, "stop": 9}})
+    importer.import_sessions(conn, variable)
+    rates = page_payload.build_payload(conn, "en")["heat"]["rates"]
+    assert {name: item["days"] for name, item in rates.items()} == {"gold": {"2026-12-14": 7}, "quests": {"2026-12-14": 2}}
+    hidden = page_payload.build_payload(conn, "en", rules=[{"type": "char", "value": "A-"}])["heat"]
+    assert "rates" not in hidden
+
+
+def test_characters_are_summed_per_week_from_monday_to_sunday():
+    result = heat_rules.heat([(at(2026, 12, 14, 9), at(2026, 12, 14, 10), {"gold": 10}, "A-"),
+                              (at(2026, 12, 20, 23, 30), at(2026, 12, 21, 0, 30), {"gold": 40}, "A-"),
+                              (at(2026, 12, 15, 9), at(2026, 12, 15, 9, 30), {"gold": None}, "B-")])
+    assert result["chars"] == {"A-": {"2026-12-14": 5400, "2026-12-21": 1800}, "B-": {"2026-12-14": 1800}}
+    assert result["rates"]["gold"]["chars"] == {"A-": {"2026-12-14": 30, "2026-12-21": 20}}      # B's gold is unknown, not 0
+    assert "chars" not in heat_rules.heat([(at(2026, 12, 14, 9), at(2026, 12, 14, 10))])
+
+
+def test_the_weeks_of_the_characters_are_the_weeks_of_the_calendar():
+    old, new = date(2025, 12, 1), date(2026, 12, 16)
+    result = heat_rules.heat([(at(d.year, d.month, d.day, 12), at(d.year, d.month, d.day, 13), {}, key) for d, key in ((old, "A-"), (new, "B-"))])
+    assert list(result["chars"]) == ["B-"]

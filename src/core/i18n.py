@@ -806,13 +806,30 @@ _STRINGS = {
     "html_heat_days": {"de": "Kalender", "en": "Calendar"},
     "html_heat_weekdays": {"de": "Mo,Di,Mi,Do,Fr,Sa,So", "en": "Mon,Tue,Wed,Thu,Fri,Sat,Sun"},
     "html_heat_months": {"de": "Jan,Feb,Mär,Apr,Mai,Jun,Jul,Aug,Sep,Okt,Nov,Dez", "en": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec"},
+    "html_heat_time": {"de": "Spielzeit", "en": "Play time"},
+    "html_heat_gold": {"de": "Gold", "en": "Gold"},
+    "html_heat_quests": {"de": "Quests", "en": "Quests"},
+    "html_heat_kills": {"de": "Kreaturen", "en": "Creatures"},
+    "html_heat_deaths": {"de": "Tode", "en": "Deaths"},
+    "html_heat_week_rate": {"de": "Wochentag und Uhrzeit: Durchschnitt pro Spielstunde", "en": "Weekday and time of day: average per hour of play"},
+    "html_heat_days_sum": {"de": "Kalender: Summe des Tages", "en": "Calendar: total of the day"},
+    "html_heat_chars": {"de": "Charakter und Woche", "en": "Character and week"},
+    "html_heat_chars_sum": {"de": "Charakter und Woche: Summe der Woche", "en": "Character and week: total of the week"},
+    "html_heat_week_of": {"de": "Woche ab {day}", "en": "week of {day}"},
+    "html_heat_per_hour": {"de": "{n} pro Std.", "en": "{n} per h"},
+    "html_heat_few": {"de": "Noch in keinem Feld {n} Sitzungen.", "en": "No square has {n} sessions yet."},
     "html_heat_note": {
-        "de": "Spielzeit aller Charaktere vom Login bis zum Abmelden (AFK zählt mit), in der Ortszeit dieses Computers. Stärkere Farbe = mehr Zeit, "
+        "de": "Sitzungen aller Charaktere vom Login bis zum Abmelden (AFK zählt mit), in der Ortszeit dieses Computers. Stärkere Farbe = höherer Wert, "
               "die Zahl steht beim Zeigen auf ein Feld. Der Kalender zeigt höchstens 53 Wochen. Das Addon behält nur eine begrenzte Zahl der letzten Sitzungen: "
               "was nicht rechtzeitig eingelesen wurde, fehlt.",
-        "en": "Play time of all characters from login to logout (AFK counts), in the local time of this computer. Stronger colour = more time; "
-              "point at a square for the figure. The calendar shows at most 53 weeks. The addon keeps only a limited number of the latest sessions: what was not "
+        "en": "Sessions of all characters from login to logout (AFK counts), in the local time of this computer. Stronger colour = higher figure; "
+              "point at a square for it. The calendar shows at most 53 weeks. The addon keeps only a limited number of the latest sessions: what was not "
               "imported in time is missing."},
+    "html_heat_rate_note": {
+        "de": "Gold (alle Einnahmen, auch Verkäufe und Post), Quests, Kreaturen und Tode sind nur je Sitzung bekannt und werden gleichmäßig über ihre "
+              "Dauer verteilt. Ein Feld nach Wochentag und Uhrzeit braucht mindestens {n} Sitzungen.",
+        "en": "Gold (everything received, also sales and mail), quests, creatures and deaths are known per session only and are spread evenly over its "
+              "time. A square of weekday and time of day needs at least {n} sessions."},
     "html_recent_title": {"de": "Zuletzt dazugekommen", "en": "Added lately"},
     "html_recent_col_char": {"de": "Charakter", "en": "Character"},
     "html_recent_col_since": {"de": "Verglichen mit", "en": "Compared with"},

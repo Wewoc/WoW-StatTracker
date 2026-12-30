@@ -608,6 +608,14 @@ def _zone_variables(records, i):
     return out
 
 
+def _session_stats(n, epoch, seconds):
+    """The counters of one session at its start and end (quests, creatures, deaths), from a random row of their own: the other figures of the
+    sessions stay as they were."""
+    rng = random.Random(f"session-stats:{n}:{epoch}")
+    return {stat_id: {"start": 1000, "stop": 1000 + round(seconds / 3600 * rng.uniform(low, high))}
+            for stat_id, low, high in ((98, 1, 9), (107, 20, 90), (60, 0, 0.9))}
+
+
 def _sessions(n, c):
     """The invented sessions of character n as the records of the addon, oldest first. They depend only on the character, so the file of an
     earlier snapshot holds the same ones, as far as they had ended by then."""
@@ -629,7 +637,8 @@ def _sessions(n, c):
         spent = min(money + gained, round(gained * rng.choice((0.1, 0.3, 0.5, 0.7, 1.6))))
         epoch = int(start.timestamp())
         records.append({"key": c["key"], "start": epoch, "stop": epoch + seconds, "afk": rng.randint(0, seconds // 8),
-                        "money": {"start": money, "stop": money + gained - spent, "gained": gained, "spent": spent}})
+                        "money": {"start": money, "stop": money + gained - spent, "gained": gained, "spent": spent},
+                        "stats": _session_stats(n, epoch, seconds)})
         money += gained - spent
     return records
 

@@ -181,7 +181,7 @@ def test_demo_has_sessions_and_the_picture_shows_them_with_the_heatmaps(tmp_path
     data = _data(folder)
     counts = {key: entry["count"] for key, entry in data["sessions"]["chars"].items()}
     assert counts == make_demo.SESSIONS_BY_CHAR and sum(counts.values()) < 200        # the addon keeps 200
-    assert data["heat"]
+    assert set(data["heat"]["rates"]) == {"gold", "quests", "kills", "deaths"}        # every button of the heatmaps shows
     shot = (folder / "shot-sessions.html").read_text(encoding="utf-8")
     assert 'id="sessions" open' in shot and 'id="heat" open' in shot and "  STT.start();\n" not in shot
     assert not (folder / "shot-recent.html").exists()                                  # one scan: nothing to compare
