@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1
+
+- New: the **movement map**: a page of its own, opened from the block **Map**, shows where your characters moved. Choose the continent, click a zone and see it as the minimap of the game (Kalimdor and the Eastern Kingdoms, else the painted map), with zoom; the more time in a spot, the stronger its colour.
+- New: next to the map the time on the move and the share of each way of moving, with mounts and travel forms summed up as **Mounts and more**; a click on a line shows only that way. Filters for character, way of moving and strength.
+- Note: needs addon 0.6.1 and is recorded from then on; earlier movement cannot be added.
+- Note: on small maps (cities) fast movement shows as separate dots, not as a closed trail.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
+
 ## 0.5.0
 
 - New: the block **Map** shows your **flight routes** as lines on the continents, thicker the more often they were flown: alone (**Flights**) or over the time (**Time + flights**), for the ticked characters.

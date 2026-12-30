@@ -3,6 +3,13 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.6.1
+
+- New: the addon records **where you move**, once a second: the place in the zone and how you got there (on foot, swimming, on a mount, flying or in a druid's form). Standing still, flight paths, instances, vehicles and the time as a ghost are not counted
+- New: the map window offers **Movement**: your ways on the continent, yellow (little) to red (much); click a zone to see it large, **Back** returns. A button sets the strength of the colour
+- New: `/statmoves off`, `on` and `reset`, and a check box in the options, to switch the recording off or delete what it recorded
+- Note: the recording is kept in a new saved variable, `StatTrackerMoves`; the desktop program 0.5.1 shows it in detail
+
 ## 0.6.0
 
 - New: the addon records your **flight routes**: the way of every flight with a flight master, each route once, and how often you flew it in each session. A flight that is cut short by `/reload` or logout, or that leads to another continent, is not recorded as a route; its time still counts as travel

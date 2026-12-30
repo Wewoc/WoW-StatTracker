@@ -3,11 +3,11 @@
 ## Notes: /statscan reads all statistics of the character into the SavedVariable StatTrackerDB
 ## Notes-deDE: /statscan liest alle Statistiken des Charakters in die SavedVariable StatTrackerDB
 ## Author: Wewoc
-## Version: 0.6.0
+## Version: 0.6.1
 ## X-Website: https://github.com/Wewoc/WoW-StatTracker
 ## X-License: GPL-3.0-or-later
 ## X-Curse-Project-ID: 1810842
-## SavedVariables: StatTrackerDB, StatTrackerUI, StatTrackerSessions
+## SavedVariables: StatTrackerDB, StatTrackerUI, StatTrackerSessions, StatTrackerMoves
 
 StatTracker.lua
 StatTrackerLive.lua
@@ -17,3 +17,4 @@ StatTrackerSessions.lua
 StatTrackerGather.lua
 StatTrackerDetails.lua
 StatTrackerMap.lua
+StatTrackerMoves.lua
