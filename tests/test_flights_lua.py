@@ -259,3 +259,101 @@ def test_the_program_of_today_reads_a_file_with_flights(tmp_path):
         assert conn.execute("SELECT zone, seconds FROM session_zones").fetchall() == [("taxi", 60)]
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------------------------------------ the names of the ends
+
+def points(lua, *nodes):
+    """The flight points the faked game knows on the continent 1414: (name, x, y)."""
+    entries = ", ".join(f"{{ name = {name!r}, position = {{ x = {x}, y = {y} }} }}" for name, x, y in nodes)
+    lua.execute(f"ASKED = 0; C_TaxiMap = {{ GetTaxiNodesForMap = function(map) ASKED = ASKED + 1; "
+                f"if map == 1414 then return {{ {entries} }} end return {{}} end }}")
+
+
+def names(lua):
+    table = lua.eval("StatTrackerSessions.flightRoutes")
+    return {route: (entry["from"], entry["to"]) for route, entry in table.items()}
+
+
+def test_the_ends_of_a_route_get_the_closest_flight_point_but_no_old_one(lua):
+    points(lua, ("Far", 0.1, 0.22), ("zzOLDPort", 0.1, 0.2), ("Near", 0.104, 0.2), ("Farther", 0.108, 0.2), ("End", 0.3, 0.2099))
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    wait(lua, 70)
+    assert names(lua) == {OUT: ("Near", "End")}
+
+
+def test_an_end_without_a_flight_point_close_enough_stays_unnamed_and_is_asked_once(lua):
+    points(lua, ("Start", 0.1, 0.2), ("Away", 0.3, 0.2101))
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    wait(lua, 70)
+    asked = lua.globals().ASKED
+    wait(lua, 300)
+    assert names(lua) == {OUT: ("Start", None)} and lua.globals().ASKED == asked
+
+
+def test_a_route_of_an_older_file_is_named_and_a_damaged_one_is_left_alone(lua):
+    lua.execute("""StatTrackerSessions.flightRoutes = { ["1414:1,1:2,2"] = { map = 1414, path = "1000,2000;3000,2000" },
+        abc = {}, [5] = 1, bad = { map = 1414, path = "x" } }""")
+    points(lua, ("A", 0.1, 0.2), ("B", 0.3, 0.2))
+    wait(lua, 70)
+    entry = lua.eval('StatTrackerSessions.flightRoutes["1414:1,1:2,2"]')
+    assert (entry["from"], entry["to"]) == ("A", "B")
+    assert lua.eval('StatTrackerSessions.flightRoutes["bad"]')["from"] is None
+
+
+def test_without_an_answer_the_game_is_asked_again(lua):
+    points(lua)                                                      # no flight point yet
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    wait(lua, 70)
+    assert names(lua) == {OUT: (None, None)}
+    points(lua, ("A", 0.1, 0.2), ("B", 0.3, 0.2))
+    wait(lua, 70)
+    assert names(lua) == {OUT: ("A", "B")}
+
+
+def test_the_names_stay_through_a_new_way_and_the_logout_asks_nothing(lua):
+    points(lua, ("A", 0.1, 0.2), ("B", 0.3, 0.2))
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    wait(lua, 70)
+    lua.execute("C_TaxiMap.GetTaxiNodesForMap = function() ASKED = ASKED + 1 end; ASKED = 0")
+    fly(lua, (0.1, 0.2), (0.2, 0.3), (0.3, 0.2))
+    logout(lua)
+    assert names(lua) == {OUT: ("A", "B")} and lua.globals().ASKED == 0
+    assert ways(lua)[OUT][1] == "1000,2000;2000,3000;3000,2000"
+
+
+@pytest.mark.parametrize("trouble", ["C_TaxiMap = nil", "C_TaxiMap.GetTaxiNodesForMap = function() error('x') end",
+                                     "function issecretvalue(v) return v == 'A' or v == 'B' end"])
+def test_a_game_without_the_flight_points_costs_nothing(lua, trouble):
+    points(lua, ("A", 0.1, 0.2), ("B", 0.3, 0.2))
+    lua.execute(trouble)
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    wait(lua, 70)
+    logout(lua)
+    assert flights(lua) == {OUT: 1} and names(lua) == {OUT: (None, None)}
+
+
+
+def zone_points(lua, rect="return 0.0, 0.5, 0.0, 0.5"):
+    """A continent without flight points of its own; its zone 10 knows one on its map and one beside it."""
+    lua.execute(f"""C_TaxiMap = {{ GetTaxiNodesForMap = function(map)
+            if map == 10 then return {{ {{ name = "Inn", position = {{ x = 0.2, y = 0.4 }} }},
+                                       {{ name = "Beside", position = {{ x = 1.4, y = 0.4 }} }} }} end
+            return {{}} end }}
+        C_Map.GetMapChildrenInfo = function(map) if map == 1414 then return {{ {{ mapID = 10 }}, {{ mapID = 11 }}, {{}} }} end end
+        C_Map.GetMapRectOnMap = function(id, on) if id == 10 and on == 1414 then {rect} end end""")
+
+
+def test_a_map_without_flight_points_takes_those_of_its_zones(lua):
+    zone_points(lua)
+    fly(lua, (0.1, 0.2), (0.7, 0.2))                                 # the second end lies where only "Beside" would be
+    wait(lua, 70)
+    assert names(lua) == {"1414:1000,2000:7000,2000": ("Inn", None)}
+
+
+@pytest.mark.parametrize("rect", ["return", "error('x')", "return 0.5, 0.0, 0.0, 0.5"])
+def test_a_zone_without_a_usable_place_names_nothing(lua, rect):
+    zone_points(lua, rect)
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    wait(lua, 70)
+    assert names(lua) == {OUT: (None, None)}

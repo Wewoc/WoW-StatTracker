@@ -26,10 +26,11 @@ from store import db_backup
 # 8 = new table zone_areas (the shape of a zone on its continent),
 # 9 = new tables session_flights and flight_routes (how often a session flew which flight path, and its way),
 # 10 = new tables movement, movement_art and movement_layers (where the characters moved on the zone maps, and the pictures of those zones),
-# 11 = new table movement_world (where a zone map lies in the world, for the minimap tiles).
+# 11 = new table movement_world (where a zone map lies in the world, for the minimap tiles),
+# 12 = flight_routes gained from_name and to_name (the flight points at the start and the end of a way).
 # Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 def _migrate_0_to_1(conn):
@@ -334,7 +335,20 @@ def _migrate_10_to_11(conn):
         conn.execute(statement)
 
 
-MIGRATIONS = {11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
+# What schema 12 adds: the names of the two flight points of a way, as the game calls them. NULL = the addon did not say.
+TABLES_V12 = (
+    "ALTER TABLE flight_routes ADD COLUMN from_name TEXT",
+    "ALTER TABLE flight_routes ADD COLUMN to_name TEXT",
+)
+
+
+def _migrate_11_to_12(conn):
+    """Schema 12 adds the names of the flight points. They start empty: the next import of a file of an addon that saves them fills them."""
+    for statement in TABLES_V12:
+        conn.execute(statement)
+
+
+MIGRATIONS = {12: _migrate_11_to_12, 11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -372,6 +386,7 @@ SCHEMA_SQL += ";\n".join(TABLES_V8) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V9) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V10) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V11) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V12) + ";\n"
 
 
 def schema_version(conn):

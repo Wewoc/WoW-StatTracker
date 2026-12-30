@@ -304,7 +304,7 @@ def with_flights(conn, first, second, ways=WAYS):
 
 def drawn(html):
     """[(title, points, width)] of the routes in the order they are drawn; the wide line for the mouse has the same points."""
-    found = re.findall(r'<g class="m-flights"><title>([^<]*)</title><polyline class="reach" points="([^"]*)"/>'
+    found = re.findall(r'<g class="m-flights" data-r="\d+"><title>([^<]*)</title><polyline class="reach" points="([^"]*)"/>'
                        r'<polyline class="way" points="([^"]*)" style="stroke-width:([\d.]+)px"/></g>', html)
     assert all(reach == way for _t, reach, way, _w in found) and html.count("<g ") == len(found)
     return [(title, way, width) for title, _reach, way, width in found]
@@ -380,3 +380,60 @@ def test_the_page_shows_the_routes_for_two_choices_and_the_time_below_them():
                  "#mapm_flights:checked ~ #mapKey { display: none; }", "stroke: var(--map-flight)", "--map-flight: #"):
         assert rule in text
     assert "#mapm_flights:checked ~ #mapWrap .m-time" not in text
+
+
+def test_the_payload_has_the_names_of_the_flight_points_that_are_known(conn):
+    ways = {AB: {**WAYS[AB], "from": "Thunder Bluff, Mulgore", "to": "Orgrimmar, Durotar"}, BA: {**WAYS[BA], "to": "Thunder Bluff, Mulgore"}}
+    with_flights(conn, {AB: 1, BA: 1}, {}, ways)
+    routes = page_payload.zones_payload(conn, {"A-", "B-"})["flights"]["routes"]
+    assert routes[AB] == {"map": "1414", "path": WAYS[AB]["path"], "from": "Thunder Bluff, Mulgore", "to": "Orgrimmar, Durotar"}
+    assert routes[BA] == {"map": "1414", "path": WAYS[BA]["path"], "to": "Thunder Bluff, Mulgore"}      # no name, no field
+
+
+def test_a_database_from_before_the_names_is_still_read(conn):
+    with_flights(conn, {AB: 1}, {}, {AB: {**WAYS[AB], "from": "Start", "to": "End"}})
+    for column in ("from_name", "to_name"):                        # a schema 11 file does not have them (schema 12)
+        conn.execute(f"ALTER TABLE flight_routes DROP COLUMN {column}")
+    routes = page_payload.zones_payload(conn, {"A-"})["flights"]["routes"]
+    assert routes == {AB: {"map": "1414", "path": WAYS[AB]["path"]}}
+
+
+def listed(html):
+    """[(row id, full names, shown names, flights)] of the list beside the maps."""
+    return re.findall(r'<label for="mapr_(\d+)" title="([^"]*)"><span>([^<]*)</span><b>([^<]*)</b></label>', html)
+
+
+def test_the_list_has_a_row_per_route_with_short_names_and_the_count_the_most_flown_first(conn):
+    ways = {AB: {**WAYS[AB], "from": "Thunder Bluff, Mulgore", "to": "Org<rim>mar, Durotar"}, BA: WAYS[BA]}
+    with_flights(conn, {AB: 1}, {BA: 3}, ways)
+    html = zone_map.render(payload(conn))
+    assert listed(html) == [("0", "\u2013 \u2192 \u2013", "\u2013 \u2192 \u2013", "3"),
+                            ("1", "Thunder Bluff, Mulgore \u2192 Org&lt;rim&gt;mar, Durotar", "Thunder Bluff \u2192 Org&lt;rim&gt;mar", "1")]
+    assert 'id="mapr_all" checked><label for="mapr_all"><span>All routes</span>' in html
+
+
+def test_a_row_of_the_list_and_its_line_share_one_number_and_a_rule_hides_the_others(conn):
+    with_flights(conn, {AB: 1}, {BA: 3})
+    html = zone_map.render(payload(conn))
+    assert re.findall(r'data-r="(\d+)"><title>Flights: (\d+)<', html) == [("0", "3"), ("1", "1")]
+    assert ('<style>#mapWrap:has(#mapr_0:checked) .m-flights:not([data-r="0"]),'
+            '#mapWrap:has(#mapr_1:checked) .m-flights:not([data-r="1"]){display:none}</style>') in html
+
+
+def test_the_list_follows_the_ticked_characters_and_is_missing_without_flights(conn):
+    assert "mapRoutes" not in zone_map.render(payload(conn)) and "mapFigs" not in zone_map.render(payload(conn))
+    with_flights(conn, {AB: 2}, {BA: 1})
+    data = payload(conn)
+    view = View(data)
+    view.selected = ["B-"]
+    (update,) = [u for u in zone_map.handle(data, view, 15, "selection", {}) if u["id"] == "mapRoutes"]
+    assert [row[3] for row in listed(update["html"])] == ["1"]
+    view.selected = []
+    (update,) = [u for u in zone_map.handle(data, view, 15, "selection", {}) if u["id"] == "mapRoutes"]
+    assert update["html"] == ""
+
+
+def test_the_page_shows_the_list_only_with_the_flights():
+    text = (__import__("pathlib").Path(page_payload.__file__).parent.parent / "template.html").read_text(encoding="utf-8")
+    assert "#mapRoutes { display: none;" in text
+    assert "#mapm_flights:checked ~ #mapWrap #mapRoutes, #mapm_both:checked ~ #mapWrap #mapRoutes { display: block; }" in text

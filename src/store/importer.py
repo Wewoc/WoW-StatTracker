@@ -656,14 +656,17 @@ def _area_row(value):
 
 
 def _route_row(value):
-    """(map id, path) of an entry of `flightRoutes`, or None: at least two points "x,y", each number from 0 to 10000."""
+    """(map id, path, from name, to name) of an entry of `flightRoutes`, or None: at least two points "x,y", each number from 0 to 10000.
+    The names of the flight points are optional: NULL without a usable one."""
     if not isinstance(value, dict):
         return None
     map_id, path = _id(value.get("map")), value.get("path")
     if map_id is None or not isinstance(path, str) or not re.fullmatch(r"[0-9]{1,5},[0-9]{1,5}(;[0-9]{1,5},[0-9]{1,5})+", path):
         return None
     numbers = [int(number) for number in re.findall("[0-9]+", path)]
-    return (map_id, path) if len(numbers) <= 2 * ROUTE_POINTS and max(numbers) <= 10000 else None
+    if len(numbers) > 2 * ROUTE_POINTS or max(numbers) > 10000:
+        return None
+    return (map_id, path, _name_or_none(value.get("from")), _name_or_none(value.get("to")))
 
 
 def _store_maps(conn, variable):
@@ -673,7 +676,7 @@ def _store_maps(conn, variable):
             ("maps", "map_defs", ("map_id", "name", "width", "height", "tile_width", "tile_height", "tiles"), _id, _map_row),
             ("zonePlaces", "zone_places", ("zone", "map_id", "min_x", "max_x", "min_y", "max_y"),
              lambda key: key if isinstance(key, str) and key else None, _place_row),
-            ("flightRoutes", "flight_routes", ("route", "map_id", "path"),
+            ("flightRoutes", "flight_routes", ("route", "map_id", "path", "from_name", "to_name"),
              lambda key: key if isinstance(key, str) and key else None, _route_row)):
         entries = variable.get(field)
         if entries is None:
@@ -686,7 +689,13 @@ def _store_maps(conn, variable):
             if key is None or row is None:
                 parts += 1
                 continue
-            conn.execute(f"INSERT OR REPLACE INTO {table}({', '.join(columns)}) VALUES(?{', ?' * len(row)})", (key, *row))
+            insert = f"INTO {table}({', '.join(columns)}) VALUES(?{', ?' * len(row)})"
+            if table == "flight_routes":    # a file without names (an older addon, no flight points) keeps the stored ones
+                conn.execute(f"INSERT {insert} ON CONFLICT(route) DO UPDATE SET map_id = excluded.map_id, path = excluded.path, "
+                             "from_name = COALESCE(excluded.from_name, from_name), to_name = COALESCE(excluded.to_name, to_name)",
+                             (key, *row))
+            else:
+                conn.execute(f"INSERT OR REPLACE {insert}", (key, *row))
             if table == "zone_places" and value.get("area") is not None:
                 area = _area_row(value["area"])
                 if area is None:

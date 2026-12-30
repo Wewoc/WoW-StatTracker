@@ -17,7 +17,7 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 - Reiter **Charaktere**: Charaktere aus Seite, Verlaufsseiten und Excel-Datei weglassen (nach Klasse, Rasse, Fraktion, Realm, Level oder einzeln), ohne etwas zu verlieren, oder einen Charakter endgültig aus der Datenbank löschen (mit vorheriger Kopie)
 - **Zonen und Sammeln** (Addon 0.5.0): die Zeit in jeder Zone, Instanz und auf Flugrouten sowie was du wo mit Kräuterkunde, Bergbau, Kürschnerei, Angeln und Entzaubern gesammelt hast - als Tabelle und als **Karte**, auf der die besuchten Zonen von Gelb (wenig) bis Rot (viel) eingefärbt sind
 - **Bewegungskarte** (Addon 0.6.1): wo sich deine Charaktere bewegt haben, Zone für Zone auf der Minikarte des Spiels, mit dem Anteil der Zeit zu Fuß, auf dem Mount und in Reisegestalten
-- **Flugrouten** (Addon 0.6.0): die Wege, die du mit den Flugmeistern geflogen bist, als Linien auf der Karte, je öfter geflogen, desto dicker
+- **Flugrouten** (Addon 0.6.0): die Wege, die du mit den Flugmeistern geflogen bist, als Linien auf der Karte, je öfter geflogen, desto dicker; neben der Karte eine Liste mit Start und Ziel (Namen ab Addon 0.6.2), ein Klick zeigt nur diese Strecke
 - Unter jedem Charakter steht auf der Seite, seit wann er erfasst wird, mit der Stufe von damals
 - **Live-Fenster im Spiel** (das Addon allein, kein Programm nötig): die Statistiken des Charakters, den du spielst, mit der Änderung seit dem Einloggen, dem Session-Gold, der Spielzeit, Raten pro Stunde, deiner aktuellen Zone und dem Gesammelten; je ein Knopf für die **Details** aller Zonen und für die **Karte**; `/statlive` blendet es ein oder aus
 - Eine Verlaufsseite für jeden Charakter mit mindestens zwei Scans: Statistiken auswählen und als Linien über deine Scans ansehen
@@ -64,7 +64,7 @@ Die Slots zeigen die Item-Bilder des Spiels, wenn StatTracker sie hat. Beim Einl
 
 ## Zonen, Sammeln und die Karte
 
-Das Addon hält fest, in welcher Zone du bist und was du beim Sammeln aus dem Beutefenster nimmst: Kräuter, Erz, Leder, Fisch und entzauberte Materialien (Holz wird nicht gezählt; Truhen und die normale Beute von Kreaturen zählen nicht). Die Statistik-Seite zeigt das für die angehakten Charaktere in zwei Blöcken. **Zonen** ist eine Tabelle je Zone: Zeit, die AFK-Zeit darin und die Zahl der Gegenstände je Art, die Gegenstände selbst einen Klick weiter. **Karte** zeigt die Kontinente in Grau, die besuchten Zonen nach Zeit oder nach einer Sammelart eingefärbt; den Wert nennt der Mauszeiger. *Flüge* und *Zeit + Flüge* zeichnen deine Flugrouten als Linien, je öfter geflogen, desto dicker; die Auswahl erscheint, sobald es Flüge gibt. Hauptstädte haben keinen eigenen Umriss und erscheinen als Punkt. In der Zeit steckt auch Questen und Herumstehen, eine Menge je Stunde ist also keine reine Farmrate.
+Das Addon hält fest, in welcher Zone du bist und was du beim Sammeln aus dem Beutefenster nimmst: Kräuter, Erz, Leder, Fisch und entzauberte Materialien (Holz wird nicht gezählt; Truhen und die normale Beute von Kreaturen zählen nicht). Die Statistik-Seite zeigt das für die angehakten Charaktere in zwei Blöcken. **Zonen** ist eine Tabelle je Zone: Zeit, die AFK-Zeit darin und die Zahl der Gegenstände je Art, die Gegenstände selbst einen Klick weiter. **Karte** zeigt die Kontinente in Grau, die besuchten Zonen nach Zeit oder nach einer Sammelart eingefärbt; den Wert nennt der Mauszeiger. *Flüge* und *Zeit + Flüge* zeichnen deine Flugrouten als Linien, je öfter geflogen, desto dicker; die Auswahl erscheint, sobald es Flüge gibt. Daneben nennt dann eine Liste jede Strecke (Start → Ziel, Namen ab Addon 0.6.2) mit der Zahl der Flüge; ein Klick zeigt nur diese Linie. Hauptstädte haben keinen eigenen Umriss und erscheinen als Punkt. In der Zeit steckt auch Questen und Herumstehen, eine Menge je Stunde ist also keine reine Farmrate.
 
 ![Der Block Karte: zwei Kontinente in Grau, die besuchten Zonen nach der dort verbrachten Zeit von Gelb bis Rot eingefärbt, Flugrouten als blaue Linien. Erfundene Demo-Daten.](docs/images/map-de.png)
 
@@ -176,7 +176,7 @@ Ohne `src/CascLib.dll` läuft das Programm, liest aber keine Item-Bilder; wie ma
 
 Diese Software wird **„wie besehen“ (as is)** bereitgestellt, ohne Gewährleistung jeglicher Art, weder ausdrücklich noch stillschweigend. **Die Nutzung erfolgt auf eigenes Risiko.** Der Autor haftet nicht für Schäden oder Verluste, die aus der Nutzung entstehen, darunter verlorene oder beschädigte Daten, Probleme mit deiner Spielinstallation oder deinem Account oder Folgen nach den Nutzungsbedingungen des Spiels, deren Einhaltung in deiner Verantwortung liegt.
 
-StatTracker installiert und entfernt Dateien in deinem WoW-Ordner, ersetzt beim Selbst-Update seine eigenen Programmdateien und legt neben sich eine Datenbank an - sichere, was dir wichtig ist (zum Beispiel den Ordner `data`). Siehe Abschnitte 15 bis 17 der [LICENSE](LICENSE) (Gewährleistungsausschluss, Haftungsbeschränkung).
+StatTracker installiert und entfernt Dateien in deinem WoW-Ordner, ersetzt beim Selbst-Update seine eigenen Programmdateien und legt neben sich eine Datenbank an - sichere, was dir wichtig ist (zum Beispiel den Ordner `data`). Siehe Abschnitte 15 bis 17 der [LICENSE](LICENSE) (Gewährleistungsausschluss, Haftungsbeschränkung). Addon und Programm sind mit Hilfe von KI entstanden.
 
 ## Lizenz
 

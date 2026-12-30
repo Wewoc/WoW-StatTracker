@@ -374,7 +374,7 @@ def _page(lang):
 <footer>
   <div class="wrap">
     <p>&copy; 2026 Wewoc &middot; {word('GNU General Public License v3.0 or later', 'GNU General Public License v3.0 oder neuer')} &middot; <a href="{REPO}">GitHub</a></p>
-    <p>{word('Provided "as is", without warranty of any kind. Use at your own risk.', 'Bereitgestellt „wie besehen“, ohne Gewährleistung jeglicher Art. Nutzung auf eigenes Risiko.')}</p>
+    <p>{word('Provided "as is", without warranty of any kind. Use at your own risk. The addon and the program were created with the help of AI.', 'Bereitgestellt „wie besehen“, ohne Gewährleistung jeglicher Art. Nutzung auf eigenes Risiko. Addon und Programm sind mit Hilfe von KI entstanden.')}</p>
     <p>{word('A fan tool. World of Warcraft is a trademark of Blizzard Entertainment, which is not affiliated with this project.', 'Ein Fan-Werkzeug. World of Warcraft ist eine Marke von Blizzard Entertainment, die mit diesem Projekt nicht verbunden ist.')}</p>
   </div>
 </footer>

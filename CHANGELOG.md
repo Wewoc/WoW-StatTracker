@@ -4,6 +4,9 @@
 
 - New: the block **When I play** has buttons to choose what it shows: play time, **gold**, **quests**, **creatures** or **deaths** of your sessions. Per weekday and hour it is the average per hour of play (from three sessions on), per day the total.
 - New: a third heatmap there, **character and week**: a row per character, a square per week.
+- New: next to the map a list of your **flight routes**, start → destination with the number of flights; a click shows only that line. It also works in the page opened in a browser.
+- Note: the names of the flight points come from addon 0.6.2. Routes already recorded get them while you play, nothing has to be flown again.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
 - Note: the figures are known per session only and are spread evenly over its time. Gold is everything received, also from sales and mail.
 - Note: this version has no download; it comes with the next release.
 

@@ -16,7 +16,7 @@ StatTracker reads the **game statistics** of your World of Warcraft characters t
 - **Time played by class**: a heatmap of the total played time, class against race, faction or realm
 - **Characters** tab: leave characters out of the page, the history pages and the Excel file (by class, race, faction, realm, level or one by one) without losing anything, or delete a character from the database for good (with a copy first)
 - **Zones and gathering** (addon 0.5.0): the time in each zone, instance and on flight paths, and what you gathered where with herbalism, mining, skinning, fishing and disenchanting - as a table and as a **map** with the visited zones colored from yellow (little) to red (much)
-- **Flight routes** (addon 0.6.0): the ways you flew with the flight masters, as lines on the map, thicker the more often you flew them
+- **Flight routes** (addon 0.6.0): the ways you flew with the flight masters, as lines on the map, thicker the more often you flew them; beside the map a list with start and destination (names from addon 0.6.2), a click shows only that route
 - **Movement map** (addon 0.6.1): where your characters moved, zone by zone on the minimap of the game, with the share of time on foot, on a mount and in travel forms
 - Under every character the page says since when it is tracked, with the level of then
 - **Live window in game** (the addon alone, no program needed): the statistics of the character you play, with the change since login, the session gold, the played time, rates per hour, your current zone and what you gathered; a button each for the **details** of all zones and for the **map**; `/statlive` shows or hides it
@@ -64,7 +64,7 @@ The slots show the item pictures of the game when StatTracker has them. While re
 
 ## Zones, gathering and the map
 
-The addon records in which zone you are and what you take out of the loot window when you gather: herbs, ore, leather, fish and disenchanted materials (wood is not counted; chests and the normal loot of creatures do not count). The stats page shows it for the ticked characters in two blocks. **Zones** is a table per zone: time, the AFK time in it and the number of items per kind, with the items themselves one click further. **Map** shows the continents in grey with the visited zones colored by time or by one kind of gathering; the figure appears when the pointer rests on a zone. *Flights* and *Time + flights* draw your flight routes as lines, thicker the more often you flew them; the choice appears once there are flights. Cities have no outline of their own and are shown as a dot. The time includes questing and standing around, so an amount per hour is not a pure farming rate.
+The addon records in which zone you are and what you take out of the loot window when you gather: herbs, ore, leather, fish and disenchanted materials (wood is not counted; chests and the normal loot of creatures do not count). The stats page shows it for the ticked characters in two blocks. **Zones** is a table per zone: time, the AFK time in it and the number of items per kind, with the items themselves one click further. **Map** shows the continents in grey with the visited zones colored by time or by one kind of gathering; the figure appears when the pointer rests on a zone. *Flights* and *Time + flights* draw your flight routes as lines, thicker the more often you flew them; the choice appears once there are flights. Beside the map a list then names each route (start → destination, names from addon 0.6.2) with the number of flights; a click shows only that line. Cities have no outline of their own and are shown as a dot. The time includes questing and standing around, so an amount per hour is not a pure farming rate.
 
 ![The Map block: two continents in grey, the visited zones colored from yellow to red by the time spent there, with flight routes as blue lines. Invented demo data.](docs/images/map-en.png)
 
@@ -176,7 +176,7 @@ Without `src/CascLib.dll` the program runs but reads no item pictures; how to bu
 
 This software is provided **"as is"**, without warranty of any kind, express or implied. **You use it at your own risk.** The author is not liable for any damage or loss arising from its use, including lost or damaged data, problems with your game installation or account, or consequences under the game's terms of service, which you are responsible for complying with.
 
-StatTracker installs and removes files in your WoW folder, replaces its own program files when it updates itself, and writes a database next to itself - back up what matters to you (for example the `data` folder). See sections 15 to 17 of the [LICENSE](LICENSE) (disclaimer of warranty, limitation of liability).
+StatTracker installs and removes files in your WoW folder, replaces its own program files when it updates itself, and writes a database next to itself - back up what matters to you (for example the `data` folder). See sections 15 to 17 of the [LICENSE](LICENSE) (disclaimer of warranty, limitation of liability). The addon and the program were created with the help of AI.
 
 ## License
 

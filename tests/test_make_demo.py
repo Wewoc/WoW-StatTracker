@@ -454,6 +454,8 @@ def test_demo_has_invented_flights_and_the_map_picture_shows_them(tmp_path, lang
         path = entry["path"].split(";")
         assert route == f"{entry['map']}:{path[0]}:{path[-1]}" and len(path) > 10
         assert all(0 <= int(number) <= 10000 for spot in path for number in spot.split(","))
+        ends = [(int(entry["map"]), *map(int, spot.split(","))) for spot in (path[0], path[-1])]
+        assert [entry["from"], entry["to"]] == [make_demo.DEMO_FLIGHT_POINTS[end][lang == "de"] for end in ends]
     shot = (folder / "shot-map.html").read_text(encoding="utf-8")
     assert 'id="mapm_both" checked>' in shot and 'id="mapm_time" checked' not in shot and shot.count('class="way"') == len(counts)
     assert 'id="mapm_time" checked>' in (folder / "stats.html").read_text(encoding="utf-8")                                    # the real page is not touched

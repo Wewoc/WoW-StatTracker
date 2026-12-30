@@ -544,3 +544,51 @@ def test_a_failing_step_to_schema_9_leaves_the_database_at_schema_8(tmp_path, mo
     with pytest.raises(sqlite3.OperationalError):
         db_schema.init_db(db)
     assert version(db) == 8 and layout(db) == before and migration_copies(tmp_path)
+
+
+def make_v11(tmp_path, monkeypatch):
+    """A database of schema 11 with one flight route: a database of schema 0 taken through the steps up to 11."""
+    path = tmp_path / "v11.db"
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 11)
+        make_v01(path)
+        db_schema.init_db(path).close()
+    shutil.rmtree(tmp_path / "backups")
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO flight_routes(route, map_id, path) VALUES ('1414:1,1:2,2', 1414, '1,1;2,2')")
+    conn.commit()
+    conn.close()
+    assert version(path) == 11
+    return path
+
+
+def flight_routes(path):
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("SELECT * FROM flight_routes").fetchall()
+    finally:
+        conn.close()
+
+
+def test_schema_11_gets_the_names_of_the_flight_points_empty_and_every_route_stays(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    db = make_v11(tmp_path, monkeypatch)
+    before = rows(db)
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION and rows(db) == before
+    assert layout(db) == layout(tmp_path / "new.db")
+    assert [c for c, _t in columns(db, "flight_routes")][-2:] == ["from_name", "to_name"]
+    assert flight_routes(db) == [("1414:1,1:2,2", 1414, "1,1;2,2", None, None)]
+    (copy,) = migration_copies(tmp_path)                                  # the copy holds the state before
+    assert copy.name.endswith(f".pre-v{SCHEMA_VERSION}.bak") and version(copy) == 11
+    assert flight_routes(copy) == [("1414:1,1:2,2", 1414, "1,1;2,2")]
+
+
+def test_a_failing_step_to_schema_12_leaves_the_database_at_schema_11(tmp_path, monkeypatch):
+    db = make_v11(tmp_path, monkeypatch)
+    before = layout(db)
+    monkeypatch.setattr(db_schema, "TABLES_V12", (*db_schema.TABLES_V12[:1], "CREATE TABLE broken ("))
+    with pytest.raises(sqlite3.OperationalError):
+        db_schema.init_db(db)
+    assert version(db) == 11 and layout(db) == before                     # the first column was rolled back with it
+    assert migration_copies(tmp_path)

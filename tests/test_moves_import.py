@@ -57,15 +57,17 @@ def test_a_new_database_and_a_migrated_one_have_the_same_tables_and_nothing_is_l
     old = database(tmp_path / "old.db")
     for table in ("movement", "movement_art", "movement_layers", "movement_world"):
         old.execute(f"DROP TABLE {table}")
+    for column in ("from_name", "to_name"):                        # a schema 9 file does not have them either (schema 12)
+        old.execute(f"ALTER TABLE flight_routes DROP COLUMN {column}")
     old.execute("PRAGMA user_version = 9")
     old.commit()
     old.close()
     migrated = db_schema.init_db(tmp_path / "old.db")
     schema = "SELECT name, sql FROM sqlite_master WHERE name LIKE 'movement%' ORDER BY name"
     assert migrated.execute(schema).fetchall() == fresh.execute(schema).fetchall() and len(fresh.execute(schema).fetchall()) >= 3
-    assert db_schema.schema_version(migrated) == 11
+    assert db_schema.schema_version(migrated) == db_schema.SCHEMA_VERSION
     assert migrated.execute("SELECT COUNT(*) FROM scans").fetchone()[0] == 3
-    assert list(tmp_path.rglob("*.pre-v11.bak"))
+    assert list(tmp_path.rglob(f"*.pre-v{db_schema.SCHEMA_VERSION}.bak"))
     fresh.close()
     migrated.close()
 

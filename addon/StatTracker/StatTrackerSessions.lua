@@ -19,8 +19,9 @@
 --     area = { file, texX, texY, left, top, width, height } or nil (the shape of the zone, Gather.Place) } }, maps = { [continent] = { name, width, height,
 --     tileWidth, tileHeight, tiles = { fileID, ... } } }     where the zones lie on a map and the picture of it, asked from the game once
 --                                                            per login for every zone in zoneNames (Gather.Place), also for older ones
---   flightRoutes = { [route] = { map = continent, path = "x,y;x,y;..." } }    every route once, the newest way (StatTrackerGather.lua);
---     routes stay when their sessions are dropped
+--   flightRoutes = { [route] = { map = continent, path = "x,y;x,y;...", from = name or nil, to = name or nil } }
+--     every route once, the newest way (StatTrackerGather.lua); routes stay when their sessions are dropped. from and to are the flight
+--     points at the two ends, in the language of the client, asked from the game at a reading (Gather.FlightNames), also for older routes
 -- record =
 --   key = "Name-Realm", start = epoch, stop = epoch,       the session of one login; wall clock, without the character selection screen
 --   afk = seconds flagged AFK (nil: the client cannot tell, never 0 then),
@@ -104,6 +105,7 @@ local latest = nil                              -- the newest reading { key, sta
 local looping = false                           -- the timer for the regular readings runs
 local pendingSample = false                     -- a reading after an event is already waiting
 local placed = {}                               -- [zone] = true: its place on the map was asked in this login and answered
+local asked = {}                                -- [route] = true: the names of its ends were asked in this login and answered
 
 -- ---------------------------------------------------------------------------------------------------- the totals of dropped sessions
 
@@ -276,7 +278,13 @@ local function AddNames(field, known)           -- the names of zones and items 
     if type(known) ~= "table" then return end
     local db = StatTrackerSessions
     if type(db[field]) ~= "table" then db[field] = {} end
-    for key, name in pairs(known) do db[field][key] = name end
+    for key, name in pairs(known) do
+        local was = db[field][key]
+        if field == "flightRoutes" and type(was) == "table" and type(name) == "table" then    -- a new way keeps the names of its ends
+            name.from, name.to = name.from or was.from, name.to or was.to
+        end
+        db[field][key] = name
+    end
 end
 
 local function Gathered(zones)
@@ -515,6 +523,22 @@ local function PlaceZones()
     end
 end
 
+-- The flight points at the ends of every route that lacks a name, asked once per login (again at the next reading without an answer).
+local function NameRoutes()
+    local gather = ns.Gather
+    local routes = StatTrackerSessions.flightRoutes
+    if type(gather) ~= "table" or not Have(gather.FlightNames) or type(routes) ~= "table" then return end
+    for id, route in pairs(routes) do
+        if type(route) == "table" and not (route.from and route.to) and not asked[id] then
+            local ok, from, to, answered = pcall(gather.FlightNames, route.map, route.path)
+            if ok and answered then
+                asked[id] = true
+                route.from, route.to = from or route.from, to or route.to
+            end
+        end
+    end
+end
+
 -- A reading of the game (never at the logout): keeps the values and puts them into the record. true when a record was written.
 function Sessions.Sample()
     if not ready or frozen or type(StatTrackerSessions) ~= "table" then return false end
@@ -527,6 +551,7 @@ function Sessions.Sample()
     pcall(Remember)                                     -- before the record: the session itself is not an older one
     local written = Store(b, s, startStats, startMoney)
     pcall(PlaceZones)                                    -- after the record: it must never cost it
+    pcall(NameRoutes)
     return written
 end
 

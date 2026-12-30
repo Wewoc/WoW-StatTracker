@@ -119,3 +119,32 @@ def test_two_rows_of_one_route_in_a_session_are_impossible(conn):
     importer.import_sessions(conn, table(rec(flights={A: 1})))
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO session_flights SELECT session_id, route, 5 FROM session_flights")
+
+
+def route_names(conn):
+    return conn.execute("SELECT route, from_name, to_name FROM flight_routes ORDER BY route").fetchall()
+
+
+def named(route, **names):
+    return {**ROUTES[route], **names}
+
+
+def test_the_names_of_the_flight_points_are_stored_and_a_route_without_them_has_none(conn):
+    ways = {A: named(A, **{"from": "Thunder Bluff, Mulgore", "to": " Orgrimmar, Durotar "}), B: ROUTES[B]}
+    result = importer.import_sessions(conn, table(rec(), flightRoutes=ways))
+    assert result.parts == 0
+    assert route_names(conn) == [(A, "Thunder Bluff, Mulgore", "Orgrimmar, Durotar"), (B, None, None)]
+
+
+def test_a_file_without_names_deletes_none_and_a_new_name_replaces_the_old_one(conn):
+    importer.import_sessions(conn, table(rec(), flightRoutes={A: named(A, **{"from": "Start", "to": "End"})}))
+    importer.import_sessions(conn, table(rec(), flightRoutes={A: {"map": 1414, "path": "1000,2000;3000,2000"}}))
+    assert route_names(conn) == [(A, "Start", "End")] and routes(conn) == [(A, 1414, "1000,2000;3000,2000")]    # the way itself is the new one
+    importer.import_sessions(conn, table(rec(), flightRoutes={A: named(A, **{"to": "Other end"})}))
+    assert route_names(conn) == [(A, "Start", "Other end")]
+
+
+@pytest.mark.parametrize("bad", ["", "   ", 5, True, {}])
+def test_an_unusable_name_is_none_and_the_way_is_stored(conn, bad):
+    importer.import_sessions(conn, table(rec(), flightRoutes={A: named(A, **{"from": bad, "to": "End"})}))
+    assert route_names(conn) == [(A, None, "End")] and routes(conn) == [(A, 1414, ROUTES[A]["path"])]

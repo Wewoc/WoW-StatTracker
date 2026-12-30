@@ -56,6 +56,15 @@
   #map > label, #played > label { color: var(--fg); font-size: .85rem; margin-right: 14px; cursor: pointer; }
   #mapWrap { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
   .mapc { margin: 0; flex: 1 1 420px; max-width: 1002px; }
+  #mapFigs { display: flex; flex-wrap: wrap; gap: 12px; flex: 1 1 420px; min-width: 0; align-content: flex-start; }
+  #mapRoutes { display: none; flex: 0 1 280px; max-height: 60vh; overflow: auto; align-self: flex-start; }   /* the list of the flight routes */
+  #mapRoutes input { position: absolute; opacity: 0; pointer-events: none; }
+  #mapRoutes label { display: flex; justify-content: space-between; gap: 10px; padding: 3px 8px; border-radius: 4px; white-space: normal; }
+  #mapRoutes label:hover { background: var(--hover); }
+  #mapRoutes input:checked + label { background: var(--head); color: var(--gold); }
+  #mapRoutes input:focus-visible + label { outline: 1px solid var(--gold); }
+  #mapRoutes b { font-variant-numeric: tabular-nums; }
+  #mapm_flights:checked ~ #mapWrap #mapRoutes, #mapm_both:checked ~ #mapWrap #mapRoutes { display: block; }
   .mapc figcaption { color: var(--dim); font-size: .8rem; margin-bottom: 4px; }
   .mapbox { position: relative; background: var(--field); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   #mapMove a { color: var(--gold); font-size: .9rem; }

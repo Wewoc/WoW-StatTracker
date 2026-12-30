@@ -5,11 +5,12 @@
 # StatTracker - the block "Map" of the stats page: the continents in grey with the zones of the ticked characters colored in, from the low to
 # the high color the more; a zone without an outline (payload "zones.areas") gets a circle in its middle instead, the larger the more; a
 # choice above says what the colors show (the time or the pieces of one kind of gathering). With flights in the payload ("zones.flights") the
-# choice also has the flight routes alone and the time with the routes over it: a line per route, thicker the more often it was flown. The choice is plain radio
-# buttons and CSS, so it also works in the file opened in a browser. The pictures are not in the block: the page script gives every
+# choice also has the flight routes alone and the time with the routes over it: a line per route, thicker the more often it was flown, and beside
+# the maps the list of the routes (start and end, how often): a click on one shows only its line. The choice and the list are plain radio
+# buttons and CSS, so they also work in the file opened in a browser. The pictures are not in the block: the page script gives every
 # <img data-map> its picture out of the data of the page ("zones.images"), so the page holds each picture once; without one the zones stand
 # on an empty ground. Zones without a place on a map (instances, travel) are named under the maps. The figures come from the payload, the
-# adding up is zone_rules. render() gives the whole block; handle() answers "selection" with the zones, the hidden maps and the two texts.
+# adding up is zone_rules. render() gives the whole block; handle() answers "selection" with the zones, the list, the hidden maps and the two texts.
 # Left out (empty text) without a zone that has a place and without a flight. Needs markup, view, numfmt, zone_rules.
 
 import math
@@ -55,22 +56,45 @@ def _routes(payload) -> dict:
     return (payload["zones"].get("flights") or {}).get("routes") or {}
 
 
-def _lines(payload, view) -> dict:
-    """{map id: the flight routes of the ticked characters as HTML}, each route once with the flights of all of them added up."""
-    routes, by_char = _routes(payload), (payload["zones"].get("flights") or {}).get("chars") or {}
+def _flown(payload, view) -> list:
+    """[(route, flights)] of the ticked characters, the most flown first; the place in this list ties a line to its row of the list."""
+    by_char = (payload["zones"].get("flights") or {}).get("chars") or {}
     counts = {}
     for char in view.chars():
         for route, count in (by_char.get(char["key"]) or {}).items():
             counts[route] = counts.get(route, 0) + count
+    return sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+
+
+def _list(payload, view) -> str:
+    """The list beside the maps: a row for all routes and one per route. A radio button and its own CSS rule per route hide the other lines."""
+    routes, rows, rules_css = _routes(payload), [], []
+    for index, (route, count) in enumerate(_flown(payload, view)):
+        start, end = (routes[route].get(field) or "" for field in ("from", "to"))
+        short = " \u2192 ".join(name.split(",")[0].strip() or "\u2013" for name in (start, end))
+        full = " \u2192 ".join(name or "\u2013" for name in (start, end))
+        rows.append(f'<input type="radio" name="mapr" id="mapr_{index}"><label for="mapr_{index}" title="{esc(full)}">'
+                    f'<span>{esc(short)}</span><b>{esc(numfmt.fixed(count, 0, payload.get("lang") or "en"))}</b></label>')
+        rules_css.append(f'#mapWrap:has(#mapr_{index}:checked) .m-flights:not([data-r="{index}"])')
+    if not rows:
+        return ""
+    return (f'<style>{",".join(rules_css)}{{display:none}}</style>'
+            f'<input type="radio" name="mapr" id="mapr_all" checked><label for="mapr_all"><span>{esc(ui(payload, "map_routes_all"))}</span></label>'
+            + "".join(rows))
+
+
+def _lines(payload, view) -> dict:
+    """{map id: the flight routes of the ticked characters as HTML}, each route once with the flights of all of them added up."""
+    routes = _routes(payload)
     found = {}
-    for route, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])):          # thin lines last: they lie on top of the thick ones
+    for index, (route, count) in enumerate(_flown(payload, view)):          # thin lines last: they lie on top of the thick ones
         width, height = _size_of((payload["zones"].get("maps") or {}).get(routes[route]["map"]) or {})
         spots = [spot.split(",") for spot in routes[route]["path"].split(";")]
         points = " ".join(f"{int(x) * width / 10000:.1f},{int(y) * height / 10000:.1f}" for x, y in spots)
         thick = min(THICK, THIN + (count - 1) * STEP)
         title = f'{ui(payload, "map_flights")}: {numfmt.fixed(count, 0, payload.get("lang") or "en")}'
         found.setdefault(routes[route]["map"], []).append(
-            f'<g class="m-flights"><title>{esc(title)}</title><polyline class="reach" points="{points}"/>'
+            f'<g class="m-flights" data-r="{index}"><title>{esc(title)}</title><polyline class="reach" points="{points}"/>'
             f'<polyline class="way" points="{points}" style="stroke-width:{thick:g}px"/></g>')
     return {map_id: "".join(lines) for map_id, lines in found.items()}
 
@@ -138,6 +162,8 @@ def _updates(payload, view):
                {"id": "mapOff", "html": esc(off), "hidden": not off}]
     for map_id, html in dots.items():
         updates += [{"id": f"mapfig_{map_id}", "hidden": not html}, {"id": f"mapdots_{map_id}", "html": html}]
+    if _routes(payload):
+        updates.append({"id": "mapRoutes", "html": _list(payload, view)})
     return updates
 
 
@@ -149,7 +175,8 @@ def render(payload, view=None, slot=None, **_) -> str:
     if not zones.get("chars") or not payload.get("chars") or not _map_ids(payload):
         return (f'<details class="rates" id="map">\n  <summary id="mapTitle">{esc(ui(payload, "map_title"))}</summary>\n  {move}\n</details>'
                 if move else "")
-    dots, off, _rows = _state(payload, view or View(payload))
+    view = view or View(payload)
+    dots, off, _rows = _state(payload, view)
     defs = zones.get("maps") or {}
     figures = []
     for map_id, html in dots.items():
@@ -165,12 +192,15 @@ def render(payload, view=None, slot=None, **_) -> str:
         for name, text in _choices(payload))
     note = ui(payload, "map_note") + (f' {ui(payload, "map_flights_note")}' if _routes(payload) else "")
     shown = any(dots.values())
+    maps = "".join(figures)
+    if _routes(payload):
+        maps = f'<div id="mapFigs">{maps}</div><div id="mapRoutes">{_list(payload, view)}</div>'
     return (
         '<details class="rates" id="map">\n'
         f'  <summary id="mapTitle">{esc(ui(payload, "map_title"))}</summary>\n'
         f'  {move}{choice}\n'
         f'  <div class="gnone" id="mapNone"{" hidden" if shown else ""}>{"" if shown else esc(ui(payload, "map_none"))}</div>\n'
-        f'  <div id="mapWrap">{"".join(figures)}</div>\n'
+        f'  <div id="mapWrap">{maps}</div>\n'
         f'  <div class="mapkey" id="mapKey">{esc(ui(payload, "map_less"))}<i></i>{esc(ui(payload, "map_more"))}</div>\n'
         f'  <div class="note" id="mapOff"{"" if off else " hidden"}>{esc(off)}</div>\n'
         f'  <div class="note" id="mapNote">{esc(note)}</div>\n'

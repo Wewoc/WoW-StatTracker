@@ -33,6 +33,7 @@
 --
 -- Gather.Place(zone) says where a zone "m<id>" lies, for a map in the program: its continent, the rectangle of the zone on it
 -- and the art tiles of the continent. It only asks the game and keeps nothing; StatTrackerSessions.lua saves what it answers.
+-- Gather.FlightNames(map, path) names the two ends of a way: the flight point of the game closest to each, if one is close enough.
 -- Gather.Continents() and Gather.Art(map) give the map window every continent of the game, also those never visited.
 
 local ADDON, ns = ...
@@ -232,6 +233,59 @@ function Gather.Place(zone)
     local art = Art(map)
     if art then art.name = Text(info.name) end
     return { map = map, rect = { minX, maxX, minY, maxY }, area = Area(id, map, minX, maxX, minY, maxY) }, art
+end
+
+-- ---------------------------------------------------------------------------------------------------- the flight points
+
+local function FlightPoint(nodes, x, y)         -- the name of the flight point closest to x/y (1/10000 of the map), or nil: none close enough
+    local best, distance = nil, nil
+    for _, node in pairs(nodes) do
+        local name = type(node) == "table" and Text(node.name) or nil
+        local at = name and node.position
+        -- "zzOLD..." are entries the game no longer uses; some lie exactly on a real flight point
+        if type(at) == "table" and Number(at.x) and Number(at.y) and name:sub(1, 5) ~= "zzOLD" then
+            local off = math.max(math.abs(at.x * 10000 - x), math.abs(at.y * 10000 - y))
+            if off <= SAME_PLACE and (not distance or off < distance or (off == distance and name < best)) then best, distance = name, off end
+        end
+    end
+    return best
+end
+
+-- A map can have no flight points of its own (Quel'Thalas in Retail): then those of its zones, moved into the coordinates of the map.
+local function ZonePoints(map)
+    if type(C_Map) ~= "table" or not Have(C_Map.GetMapRectOnMap) then return nil end
+    local zones = Read(C_Map.GetMapChildrenInfo, map, MAP_ZONE, true)
+    if type(zones) ~= "table" then return nil end
+    local out = {}
+    for _, info in pairs(zones) do
+        local id = type(info) == "table" and Number(info.mapID) and info.mapID or nil
+        local ok, minX, maxX, minY, maxY
+        if id then ok, minX, maxX, minY, maxY = pcall(C_Map.GetMapRectOnMap, id, map) end
+        if ok and Number(minX) and Number(maxX) and Number(minY) and Number(maxY) and maxX > minX and maxY > minY then
+            local nodes = Read(C_TaxiMap.GetTaxiNodesForMap, id)
+            for _, node in pairs(type(nodes) == "table" and nodes or {}) do
+                local at = type(node) == "table" and node.position or nil
+                -- a zone answers with the points of the whole continent: only those on the zone's own map count
+                if type(at) == "table" and Number(at.x) and Number(at.y) and at.x >= 0 and at.x <= 1 and at.y >= 0 and at.y <= 1 then
+                    out[#out + 1] = { name = node.name, position = { x = minX + at.x * (maxX - minX), y = minY + at.y * (maxY - minY) } }
+                end
+            end
+        end
+    end
+    return next(out) and out or nil
+end
+
+-- The names of the start and the end of a way "x,y;x,y;..." on the map `map`: from, to (each nil without a flight point close enough),
+-- and true when the game answered. It only asks the game and keeps nothing.
+function Gather.FlightNames(map, path)
+    if not Number(map) or type(path) ~= "string" or type(C_TaxiMap) ~= "table" then return nil end
+    local x1, y1 = path:match("^(%d+),(%d+);")
+    local x2, y2 = path:match(";(%d+),(%d+)$")
+    if not x1 or not x2 then return nil end
+    local nodes = Read(C_TaxiMap.GetTaxiNodesForMap, map)
+    if type(nodes) ~= "table" or not next(nodes) then nodes = ZonePoints(map) end
+    if not nodes then return nil end
+    return FlightPoint(nodes, tonumber(x1), tonumber(y1)), FlightPoint(nodes, tonumber(x2), tonumber(y2)), true
 end
 
 -- ---------------------------------------------------------------------------------------------------- counting

@@ -453,6 +453,17 @@ DEMO_FLIGHTS = ((1414, ((5830, 4480), (5780, 4800), (5560, 5080), (5330, 5250), 
                 (1415, ((4450, 2250), (4700, 2600), (5000, 2700), (5250, 3050), (5550, 3200))),
                 (1415, ((5550, 3200), (5400, 4000), (5560, 4900), (5350, 5900), (5420, 6900), (5050, 7900), (4750, 8700))))
 FLIGHT_WEIGHTS = (9, 5, 2, 1, 6, 1)          # how often each is flown, so the lines differ in width
+# (map id, x, y) of the start or the end of a flight route: the name of the flight point there, (English, German)
+DEMO_FLIGHT_POINTS = {
+    (1414, 5830, 4480): ("Orgrimmar, Durotar", "Orgrimmar, Durotar"),
+    (1414, 5150, 5600): ("Crossroads, The Barrens", "Crossroads, Brachland"),
+    (1414, 5480, 8300): ("Gadgetzan, Tanaris", "Gadgetzan, Tanaris"),
+    (1414, 4950, 4150): ("Sun Rock Retreat, Stonetalon Mountains", "Sonnenfels, Steinkrallengebirge"),
+    (1414, 6300, 3700): ("Valormok, Azshara", "Valormok, Azshara"),
+    (1415, 4450, 2250): ("Undercity, Tirisfal", "Undercity, Tirisfal"),
+    (1415, 5550, 3200): ("Hammerfall, Arathi", "Hammerfall, Arathi"),
+    (1415, 4750, 8700): ("Booty Bay, Stranglethorn", "Beutebucht, Schlingendorntal"),
+}
 
 
 def _way(places, steps=5):
@@ -599,7 +610,8 @@ def _zone_variables(records, i):
     maps = {map_id: {"name": names[i], "width": 1002, "height": 668, "tileWidth": 256, "tileHeight": 256, "tiles": list(tiles)}
             for map_id, (names, tiles) in DEMO_MAPS.items()}
     tables = (("zoneNames", {z: (DEMO_ZONES.get(z) or MOVE_PLACES[z])[i] for z in used}), ("itemNames", dict(items)), ("zonePlaces", places), ("maps", maps),
-              ("flightRoutes", {_route(f): {"map": f[0], "path": _way(f[1])} for f in DEMO_FLIGHTS}))
+              ("flightRoutes", {_route(f): {"map": f[0], "path": _way(f[1]), "from": DEMO_FLIGHT_POINTS[(f[0], *f[1][0])][i],
+                                            "to": DEMO_FLIGHT_POINTS[(f[0], *f[1][-1])][i]} for f in DEMO_FLIGHTS}))
     out = []
     for name, table in tables:
         out.append(f'\t["{name}"] = {{')

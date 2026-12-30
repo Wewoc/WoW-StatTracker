@@ -144,17 +144,21 @@ def heat_payload(conn, keys):
 
 def _flights(conn, keys):
     """The flights of the characters of the page over all their sessions: {"chars": {key: {route: count}}, "routes": {route: {"map": map id as
-    text, "path": "x,y;x,y;..." in 1/10000 of the map}}}. A route whose way is not known is left out. None without a flight, also for a
-    database from before schema 9."""
-    if not conn.execute("PRAGMA table_info(flight_routes)").fetchone():
+    text, "path": "x,y;x,y;..." in 1/10000 of the map, "from", "to": the names of the flight points}}}. A name that is not known is left
+    out, also all of them for a database from before schema 12. A route whose way is not known is left out. None without a flight, also
+    for a database from before schema 9."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(flight_routes)")}
+    if not columns:
         return None
+    names = "r.from_name, r.to_name" if {"from_name", "to_name"} <= columns else "NULL, NULL"
     chars, routes = {}, {}
-    for key, route, map_id, path, count in conn.execute(
-            "SELECT s.char_key, f.route, r.map_id, r.path, SUM(f.count) FROM session_flights f JOIN sessions s USING (session_id) "
+    for key, route, map_id, path, start, end, count in conn.execute(
+            f"SELECT s.char_key, f.route, r.map_id, r.path, {names}, SUM(f.count) FROM session_flights f JOIN sessions s USING (session_id) "
             "JOIN flight_routes r USING (route) GROUP BY s.char_key, f.route ORDER BY s.char_key, f.route"):
         if key in keys:
             chars.setdefault(key, {})[route] = count
             routes[route] = {"map": str(map_id), "path": path}
+            routes[route].update({field: name for field, name in (("from", start), ("to", end)) if name})
     return {"chars": chars, "routes": routes} if chars else None
 
 

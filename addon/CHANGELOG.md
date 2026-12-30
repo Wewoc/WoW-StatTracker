@@ -3,6 +3,11 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.6.2
+
+- New: flight routes carry the names of the flight points at start and destination, also routes recorded earlier
+- Note: the names are shown by the next release of the desktop program
+
 ## 0.6.1
 
 - New: the addon records **where you move**, once a second: the place in the zone and how you got there (on foot, swimming, on a mount, flying or in a druid's form). Standing still, flight paths, instances, vehicles and the time as a ghost are not counted
