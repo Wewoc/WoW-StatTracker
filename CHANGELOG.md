@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- New: the block **When I play** has buttons to choose what it shows: play time, **gold**, **quests**, **creatures** or **deaths** of your sessions. Per weekday and hour it is the average per hour of play (from three sessions on), per day the total.
+- New: a third heatmap there, **character and week**: a row per character, a square per week.
+- Note: the figures are known per session only and are spread evenly over its time. Gold is everything received, also from sales and mail.
+- Note: this version has no download; it comes with the next release.
+
 ## 0.5.1
 
 - New: the **movement map**: a page of its own, opened from the block **Map**, shows where your characters moved. Choose the continent, click a zone and see it as the minimap of the game (Kalimdor and the Eastern Kingdoms, else the painted map), with zoom; the more time in a spot, the stronger its colour.
