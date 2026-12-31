@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4
+
+- Fixed: an update that failed because a program file was held open by another program could delete parts of the installation. It now stays complete. Your data folder was never affected.
+- Note: the update is carried out by the version you already have, so the fix works from the update **after** this one. Before updating to 0.5.4, close programs that may have files of the StatTracker folder open.
+
 ## 0.5.3
 
 - New: a zone page of the movement map shows the whole **time in the zone** since the movement is recorded, and how much of it you were moving, in combat, dead, resting, in a group or away from the keyboard.
