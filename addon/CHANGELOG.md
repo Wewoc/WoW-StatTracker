@@ -3,6 +3,12 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.6.3
+
+- New: the time in each zone also notes how long you were in combat, dead, resting and in a group
+- New: how long the flights of each route took
+- Note: the desktop program 0.5.3 shows them
+
 ## 0.6.2
 
 - New: flight routes carry the names of the flight points at start and destination, also routes recorded earlier

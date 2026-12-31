@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- New: a zone page of the movement map shows the whole **time in the zone** since the movement is recorded, and how much of it you were moving, in combat, dead, resting, in a group or away from the keyboard.
+- New: on the continents the time of your **flights** counts to **Mounts and more**.
+- Note: combat, death, rest, group and flight time need addon 0.6.3 and are recorded from then on; earlier sessions and flights cannot be added.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
+
 ## 0.5.2
 
 - New: the block **When I play** has buttons to choose what it shows: play time, **gold**, **quests**, **creatures** or **deaths** of your sessions. Per weekday and hour it is the average per hour of play (from three sessions on), per day the total.
