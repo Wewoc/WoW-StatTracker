@@ -5,8 +5,8 @@
 # StatTracker - the history of one character: every stored scan as one column of values
 # per statistic, as plain data, and the stand-alone history page made from it.
 #
-# Reads the statistics database, never writes it: open_readonly() opens it read-only (no
-# init_db, so no backup, no migration, no new file) after db_schema.check_schema. Raw values
+# Reads the statistics database, never writes it: the connection (open_readonly, no init_db: no backup, no
+# migration, no new file) and the queries for values and sessions come from store/db_read. Raw values
 # as stored (value_num), no rates, no reset detection, no smoothing. Since schema 3 it also hands
 # over the specialization, item level and equipped items of every scan (scan_gear), as stored; since schema 5 also the play sessions of
 # the character (sessions: times and money, as stored), from which the page draws the balance and the gross income and expense.
@@ -16,7 +16,7 @@
 # it is made again when the rule goes). Both are the only writers of the history pages.
 # The item icons the page may show are read from the icons folder (wow_icons makes it) and embedded as
 # data URIs, only those of the items this character wore; without a folder or a file the page keeps its
-# slot symbols. Needs db_schema (schema check) and stat_values (names of the played-time statistics), plotly_asset,
+# slot symbols. Needs db_read, db_schema (the column lists), stat_values (units), plotly_asset,
 # wow_icons (the file names of the icons), i18n, paths and app_info. outputs.py calls it
 # (update_history_pages); this module does not import stat_parser, so there is no import cycle.
 
@@ -34,8 +34,10 @@ from core import paths
 from game import wow_icons
 from pages import plotly_asset
 from rules import char_names
+from store import db_read
 from store import db_schema
 from store import stat_values
+from store.db_read import open_readonly     # noqa: F401 - actions and outputs open the database through this module
 
 RACE_COLUMNS = ("class_file", "race", "race_file")     # scans.* since schema 2
 SURNAME_COLUMN = "surname"                              # scans.surname since schema 4
@@ -49,8 +51,6 @@ PAGE_PREFIX = "history-"                        # file names: history-<name>-<ha
 NAME_PART_MAX = 40
 GENERATOR_FILE = ".generator"                   # in the pages folder: the program version that wrote the pages
 MIN_SCANS = 2                                   # a character needs this many scans to get a page
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"               # the text of a scan time; the times of the sessions (epochs) are written the same way
-SESSION_COLUMNS = ("started_at", "stopped_at", "money_start", "money_stop", "money_gained", "money_spent")      # sessions.* since schema 5
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ICON_URI_PREFIX = "data:image/png;base64,"
@@ -60,26 +60,6 @@ MAX_ICON_BYTES = 256 * 1024                     # a 64 x 64 icon is a few KB; a 
 class HistoryPageError(Exception):
     """The history page cannot be made: template missing or without its markers, file not writable.
     (A missing or wrong plotly.js raises plotly_asset.PlotlyAssetError.)"""
-
-
-def open_readonly(db_path):
-    """Read-only connection to an existing statistics database, schema checked (a database newer
-    than this program exits with the usual message). A missing file raises sqlite3.OperationalError
-    instead of being created."""
-    path = Path(db_path)
-    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
-    try:
-        db_schema.check_schema(conn, path)
-    except BaseException:
-        conn.close()
-        raise
-    return conn
-
-
-def _unit(stat_id, all_coin):
-    if stat_id < 0:
-        return "seconds"          # played time (stat_values.PLAYED_STATS), value_num in seconds
-    return "gold" if all_coin else "number"      # gold values are copper
 
 
 def _json_of(text, kind):
@@ -112,31 +92,6 @@ def _gear_history(conn, char_key, scans, position, spec):
         entries[position[scan_id]]["items"].append(item)
     entries = [e if e["items"] or any(e[c] is not None for c in spec) else None for e in entries]
     return entries if any(entries) else None
-
-
-def _time_text(epoch):
-    """A session time (epoch seconds, as the addon wrote it) as the text of a scan time, in local time. Raises OverflowError, OSError or ValueError for a
-    number no calendar has."""
-    return datetime.fromtimestamp(epoch).strftime(TIME_FORMAT)
-
-
-def _sessions_history(conn, char_key):
-    """The play sessions of one character, oldest first, as [{start, stop, money_start, money_stop, gained, spent}, ...] (times as the text of a scan
-    time, money in copper as stored, None where the addon did not know it), or None if the database has no such part (before schema 5) or no
-    session of this character. A session whose time no calendar has is left out alone."""
-    have = {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
-    if not set(SESSION_COLUMNS) <= have:
-        return None
-    found = []
-    for started, stopped, money_start, money_stop, gained, spent in conn.execute(
-            f"SELECT {', '.join(SESSION_COLUMNS)} FROM sessions WHERE char_key=? ORDER BY started_at, session_id", (char_key,)):
-        try:
-            start, stop = _time_text(started), _time_text(stopped)
-        except (OverflowError, OSError, ValueError):
-            continue
-        found.append({"start": start, "stop": stop, "money_start": money_start, "money_stop": money_stop,
-                      "gained": gained, "spent": spent})
-    return found or None
 
 
 def build_history(conn, char_key):
@@ -174,25 +129,20 @@ def build_history(conn, char_key):
     position = {row[0]: i for i, row in enumerate(scans)}
     latest = dict(zip(names, scans[-1]))
 
-    defs = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT stat_id,name,category FROM stat_defs")}
-    for sid, label in stat_values.played_labels().items():
-        if sid in defs:
-            defs[sid] = label
+    defs = db_read.stat_names(conn)
 
     values, all_coin = {}, {}
-    for scan_id, stat_id, text, num in conn.execute(
-            "SELECT v.scan_id, v.stat_id, v.value_text, v.value_num FROM stat_values v "
-            "JOIN scans s ON s.scan_id = v.scan_id WHERE s.char_key=?", (char_key,)):
+    for scan_id, stat_id, text, num in db_read.char_values(conn, char_key):
         if num is None or stat_id not in defs:
             continue
         values.setdefault(stat_id, [None] * len(scans))[position[scan_id]] = num
         coin = bool(stat_values.COIN_TEXT.fullmatch(stat_values.clean_text(text)))
         all_coin[stat_id] = all_coin.get(stat_id, True) and coin
 
-    stats = [{"id": sid, "name": defs[sid][0], "cat": defs[sid][1], "unit": _unit(sid, all_coin[sid]), "v": v}
+    stats = [{"id": sid, "name": defs[sid][0], "cat": defs[sid][1], "unit": stat_values.unit_of(sid, all_coin[sid]), "v": v}
              for sid, v in values.items()]
     stats.sort(key=lambda s: (s["cat"], s["name"]))
-    sessions = _sessions_history(conn, char_key)
+    sessions = db_read.sessions_of(conn, char_key)
     return {"char": {"key": char_key, "label": char_names.display(char_key, latest.get(SURNAME_COLUMN)), "class": latest["class"], "level": latest["level"],
                      "faction": latest["faction"], **{c: latest.get(c) for c in RACE_COLUMNS}},
             "scans": [row[1] for row in scans],

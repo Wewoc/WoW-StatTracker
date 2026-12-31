@@ -49,6 +49,7 @@ LEAF_MODULES = {
     "blp_decode": set(),
     "casclib_asset": {"paths"},
     "i18n": set(),
+    "local_llm": set(),
     "lua_reader": set(),
     "stat_derive": set(),
     "db_backup": set(),
@@ -172,13 +173,15 @@ def write_primitives(path):
 ALLOWED_WRITES = {
     "config": {"mkdir", "os.replace", "write_text"},
     "db_backup": {"mkdir", "os.replace", "sqlite3.connect", "unlink"},
+    "db_read": {"sqlite3.connect"},                        # read-only (mode=ro)
     "db_schema": {"executescript", "mkdir", "sqlite3.connect"},       # init_db: the only way a database is opened for writing
     "export_xlsx": {"mkdir", "sqlite3.connect"},
     "main_window": {"os.startfile"},                       # opens the Excel file, writes nothing
     "importer": {"commit"},                                # import_data and refresh_numbers commit once at the end
     "outputs": {"mkdir", "write_text"},                    # write_html: the stats page
+    "server_entry": {"open(write)"},                       # the output pipe of "--mcp", not a file
     "start": {"mkdir", "open(write)"},
-    "stat_history": {"mkdir", "os.replace", "sqlite3.connect", "unlink", "write_bytes", "write_text"},
+    "stat_history": {"mkdir", "os.replace", "unlink", "write_bytes", "write_text"},
     "updater": {"extractall", "mkdir", "open(write)", "shutil.copy2", "shutil.copyfileobj", "shutil.rmtree",
                 "subprocess.Popen", "touch", "unlink"},
     "move_map": {"write_bytes", "unlink"},                # the map pages next to the stats page, atomically through wow_icons.write_atomic
@@ -204,7 +207,7 @@ def test_modules_use_only_the_file_writing_calls_they_are_meant_to():
 # ---------------------------------------------------------------- one direction only
 PROJECT = set(SRC_FILES)
 # module -> project modules it may import inside a function (none otherwise). start.py loads the window only when it runs.
-LATE_IMPORTS = {"start": {"main_window"}}
+LATE_IMPORTS = {"start": {"main_window", "server_entry"}}
 
 
 def top_level_imports(path):
@@ -278,7 +281,8 @@ FOLDER_MAY_USE = {
     "game": {"core"},
     "pages": {"core", "store", "game", "rules"},
     "export": {"core", "store"},
-    "app": {"core", "store", "game", "rules", "pages", "export"},
+    "ask": {"core", "store", "rules"},
+    "app": {"core", "store", "game", "rules", "pages", "export", "ask"},
 }
 
 

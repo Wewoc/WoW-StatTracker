@@ -30,6 +30,14 @@ def is_coin_text(text) -> bool:
     return bool(COIN_TEXT.fullmatch(str(text).strip()))
 
 
+def unit_of(stat_id, all_coin) -> str:
+    """"seconds" for played time (PLAYED_STATS, value_num in seconds), "gold" when every number came from a coin text (value_num in
+    copper), otherwise "number"."""
+    if stat_id < 0:
+        return "seconds"
+    return "gold" if all_coin else "number"
+
+
 def to_number(text):
     """Comparable number or None.
     - number with 1-2 decimals ('0.20', '3,5') -> float

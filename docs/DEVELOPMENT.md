@@ -1,7 +1,8 @@
 # Development
 
 Notes for running, testing and building StatTracker from source. For using the
-program see the [README](../README.md) ([Deutsch](../README.de.md)).
+program see the [README](../README.md) ([Deutsch](../README.de.md)) and the [user manual](usermanual/README.md)
+([Deutsch](usermanual/README.de.md)). The README stays a short overview; details go into the manual.
 
 Python 3.10+ (developed on 3.13). The window uses PyQt6 with the embedded browser (PyQt6-WebEngine, Chromium); the tests
 need no screen (pytest-qt, `QT_QPA_PLATFORM=offscreen` is set in `tests/conftest.py`). Windows is the target of the
@@ -139,14 +140,15 @@ page). In PowerShell, Edge returns before it has written the file unless its out
 ```
 src/            start.py (entry script), the files the program bundles (template.html, history.html, movemap.html, updater_helper.ps1,
                 plotly.min.js, CascLib.dll) and the application code in folders (Python packages):
-  src/core/     names and version (app_info), folders (paths), settings (config), texts (i18n), colour schemes (theme), updater
+  src/core/     names and version (app_info), folders (paths), settings (config), texts (i18n), colour schemes (theme), updater, local_llm (a model server on this computer), server_flag
   src/game/     the WoW installation and its files: wow_install, wow_icons, map_art, blp_decode, casclib_asset
-  src/store/    the statistics database: lua_reader, stat_values, db_schema, importer, db_backup
+  src/store/    the statistics database: lua_reader, stat_values, db_schema, importer, db_backup, db_read
   src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, played_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
   src/pages/    page_payload, outputs, stat_history, move_map, plotly_asset (what is shown and the files written);
                 blocks/ (the blocks of the stats page, one module each, and layout.py: which block fills which numbered place of the page)
   src/export/   export_xlsx
-  src/app/      main_window, dialogs, qt_style, qwebengine_hardening, actions, page_bridge, suggest_list, stat_parser (the window, the bridge to the page, the order of the steps)
+  src/ask/      the read-only tools a language model may call on the statistics: access, answers, catalog, loop (used by the Chat tab), server (the same tools for other programs: "StatTracker.exe --mcp", stdio)
+  src/app/      main_window, dialogs, qt_style, qwebengine_hardening, actions, page_bridge, chat_tab, ask_sources, server_entry, suggest_list, stat_parser (the window, the bridge to the page, the order of the steps)
 addon/          the WoW addon (copied into AddOns by the program)
 compiler/       PyInstaller build, the addon package for CurseForge (addon_package.py), the addon ZIP for the repository StatTracker-Addon (addon_zip.py)
                 addon-repo/ (its workflow and README, copied there by hand)
@@ -164,7 +166,7 @@ data/                                                    (yours - never touched)
 
 ## Conventions
 
-- Imports go one way: `core` and `rules` stand alone, `store` and `game` use `core`, `pages` uses those, `export` uses `core` and `store`, `app` may use all. `tests/test_architecture.py` checks it (folders, no cycle, no import inside a function). A new module goes into the folder where its job is.
+- Imports go one way: `core` and `rules` stand alone, `store` and `game` use `core`, `pages` uses those, `export` uses `core` and `store`, `app` may use all. `tests/test_architecture.py` checks it (folders, no cycle, no import inside a function except the ones start.py makes to choose between window and server). A new module goes into the folder where its job is.
 - The colours of the generated pages are CSS variables (`:root` in `src/template.html`, `src/history.html` and `src/movemap.html`); the program window sets them to the chosen colour scheme (`src/core/theme.py`), a page opened without the window keeps its original colours (`theme.PAGE_ORIGINAL`). `tests/test_theme.py` checks that no colour is written into the CSS or the script.
 - Files carry the SPDX header (`GPL-3.0-or-later`) and the copyright line.
 - Interface text lives in `src/core/i18n.py` (`de`/`en`); `tests/test_i18n.py` checks that every key used in code exists and both languages carry the same placeholders.

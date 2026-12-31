@@ -7,7 +7,7 @@
 # derived_payload, recent_payload (stat_derive.recent), rep_payload, sessions_payload (the figures of the play sessions, rules/session_rules.py), zones_payload (time and gathering per zone) and heat_payload (rules/heat_rules.py).
 # Reads the statistics database through the connection it is given and writes nothing. The characters that the rules of the game version
 # (config.char_rules, see rules/char_rules.py) keep off the page are taken out first, so everything built from the characters (the statistics, the rates,
-# the reputation, and with them every block) never sees them; the database is not changed. Needs stat_values,
+# the reputation, and with them every block) never sees them; the database is not changed. Needs db_read, stat_values,
 # importer (the format of a scan time), stat_derive, char_rules, session_rules, heat_rules, char_names (the label a character is shown with), i18n and app_info. Moved out of stat_parser.py; the rules are unchanged.
 
 import json
@@ -20,6 +20,7 @@ from rules import char_rules
 from rules import heat_rules
 from rules import session_rules
 from rules import stat_derive
+from store import db_read
 from store import importer
 from store import stat_values
 
@@ -231,23 +232,11 @@ def zones_payload(conn, keys):
 
 
 def _newest_scans(conn):
-    """(the rows of the newest scan of every character, the characters made from them as the page has them), ordered by character key. The one
-    place that reads "the newest scan of a character": the page and the rules that keep characters off it both start from it."""
-    have = {row[1] for row in conn.execute("PRAGMA table_info(scans)")}
-    surname = "s.surname" if "surname" in have else "NULL"                          # a database from before schema 4 has none: it is read without a migration
-    scans = conn.execute(f"""
-        SELECT s.scan_id, s.char_key, s.scanned_at, s.class, s.level, s.faction,
-               s.class_file, s.race, s.race_file, {surname}
-        FROM scans s
-        WHERE s.scan_id = (SELECT scan_id FROM scans WHERE char_key = s.char_key
-                           ORDER BY scanned_at DESC, scan_id DESC LIMIT 1)
-        ORDER BY s.char_key""").fetchall()
-    chars = [{"key": r[1], "label": char_names.display(r[1], r[9]), "surname": r[9], "scanned_at": r[2], "class": r[3], "level": r[4], "faction": r[5],
-              "class_file": r[6], "race": r[7], "race_file": r[8]}
-             for r in scans]
-    first = {key: (at, level) for key, at, level in conn.execute(      # the oldest scan of every character: tracked since then
-        "SELECT char_key, scanned_at, level FROM scans s WHERE scan_id = "
-        "(SELECT scan_id FROM scans WHERE char_key = s.char_key ORDER BY scanned_at, scan_id LIMIT 1)")}
+    """(the rows of the newest scan of every character, the characters made from them as the page has them), ordered by character key. The page
+    and the rules that keep characters off it both start from it."""
+    scans = db_read.newest_scans(conn)
+    chars = [{"key": c["key"], "label": char_names.display(c["key"], c["surname"]), **c} for c in db_read.characters(scans)]
+    first = db_read.first_scans(conn)                                   # the oldest scan of every character: tracked since then
     for char in chars:
         at, level = first[char["key"]]
         char["since"], char["since_level"] = at[:10], level

@@ -35,6 +35,9 @@ def log_crash(exc_type, exc, tb):
 
 
 def main():
+    if "--mcp" in sys.argv[1:]:      # a server for another program: no window, no Qt, no start flag of the updater
+        from app import server_entry
+        return server_entry.run()
     from app import main_window      # first: QtWebEngine has to be imported before the QApplication exists
     from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QApplication

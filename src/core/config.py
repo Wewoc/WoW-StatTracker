@@ -25,9 +25,15 @@
 #                     shape is checked here (rules/char_rules.py knows the types and targets); a version without rules has no entry
 #   char_blacklist    the characters that were deleted from the database of a game version and that the import does not read again:
 #                     {variant: ["Name-Realm", ...]}, at most CHAR_BLACKLIST_MAX per version, no key twice; a version with none has no entry
+#   ai_chat           the Chat tab is switched on (default off; while off no model server is asked)
+#   ai_model          the model chosen there: {"provider": "ollama"|"magnitude", "name": text}, or {}
+#   ai_scope          the game version the chat looks into: a folder name, "both", or "" (the version chosen in the window)
+#   ai_server         other programs may ask the statistics through "StatTracker.exe --mcp" (default off)
+#   ai_ports          {provider: port} where a model server listens on another port than its usual one (no field in the window)
 
 import json
 import os
+import time
 import re
 import sys
 
@@ -41,6 +47,7 @@ PRESETS_MAX = 100          # a longer list is not one a person made
 TOP5_MAX = 5               # tiles of the Top 5 block
 CHAR_RULES_MAX = 500       # rules per game version; a longer list is not one a person made
 CHAR_BLACKLIST_MAX = 5000  # deleted characters per game version
+AI_PROVIDERS = ("ollama", "magnitude")    # the model servers the chat knows (core/local_llm.PORTS)
 
 
 def config_path():
@@ -74,6 +81,11 @@ def defaults() -> dict:
         "top5": {},
         "char_rules": {},
         "char_blacklist": {},
+        "ai_chat": False,
+        "ai_server": False,
+        "ai_model": {},
+        "ai_scope": "",
+        "ai_ports": {},
     }
 
 
@@ -212,7 +224,35 @@ def _sanitize(raw: dict) -> dict:
     cfg["top5"] = clean_top5_by_variant(raw.get("top5"))
     cfg["char_rules"] = clean_char_rules(raw.get("char_rules"))
     cfg["char_blacklist"] = clean_char_blacklist(raw.get("char_blacklist"))
+    if isinstance(raw.get("ai_chat"), bool):
+        cfg["ai_chat"] = raw["ai_chat"]
+    if isinstance(raw.get("ai_server"), bool):
+        cfg["ai_server"] = raw["ai_server"]
+    model = raw.get("ai_model")
+    if isinstance(model, dict) and model.get("provider") in AI_PROVIDERS and isinstance(model.get("name"), str):
+        cfg["ai_model"] = {"provider": model["provider"], "name": model["name"]}
+    scope = raw.get("ai_scope")
+    if isinstance(scope, str) and (scope == "both" or VARIANT_RE.fullmatch(scope)):
+        cfg["ai_scope"] = scope
+    ports = raw.get("ai_ports")
+    if isinstance(ports, dict):
+        cfg["ai_ports"] = {k: v for k, v in ports.items() if k in AI_PROVIDERS and _is_int(v) and 0 < v < 65536}
     return cfg
+
+
+def _read(path):
+    """The cleaned settings of the file; raises OSError or ValueError if it cannot be read."""
+    raw = json.loads(path.read_text(encoding="utf-8-sig"))      # -sig: a file saved with a BOM (some editors) is still fine
+    if not isinstance(raw, dict):
+        raise ValueError("not a JSON object")
+    return _sanitize(raw)
+
+
+def read_only():
+    """The settings for a reader that must change nothing (the server for other programs): a missing file gives the
+    defaults, an unreadable one raises OSError or ValueError and stays where it is."""
+    path = config_path()
+    return _read(path) if path.is_file() else defaults()
 
 
 def load():
@@ -223,9 +263,7 @@ def load():
     if not path.is_file():
         return defaults(), None
     try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))      # -sig: a file saved with a BOM (some editors) is still fine
-        if not isinstance(raw, dict):
-            raise ValueError("not a JSON object")
+        return _read(path), None
     except (OSError, ValueError) as exc:
         broken = path.with_name(path.name + ".broken")
         try:
@@ -233,7 +271,6 @@ def load():
         except OSError:
             broken = path
         return defaults(), f"{path.name}: {exc} -> {broken.name}"
-    return _sanitize(raw), None
 
 
 def save(cfg: dict) -> None:
@@ -242,4 +279,11 @@ def save(cfg: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(10):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:          # Windows: the file is open in a reader (the server) for a moment
+            if attempt == 9:
+                raise
+            time.sleep(0.05)

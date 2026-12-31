@@ -86,7 +86,7 @@ def test_default_shows_retail_only(window):
     assert items(window.cmb_var) == ["_retail_"]
     assert window.cmb_var.currentText() == "_retail_" and window.cmb_acc.currentText() == "ACC1"
     assert "Addon: not installed" in window.status_text()
-    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Settings", "Page", "Top 5", "Characters"]
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Settings", "Page", "Top 5", "Characters", "Chat"]
 
 
 def test_enabling_another_version_adds_it_to_the_dropdown(window):
@@ -349,7 +349,7 @@ def test_the_language_switch_keeps_the_log_and_changes_every_text(window):
     assert i18n.get_language() == "de" and config.load()[0]["language"] == "de"
     assert "hello log" in window.log.toPlainText()
     assert "Addon: nicht installiert" in window.status_text()
-    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Einstellungen", "Seite", "Top 5", "Charaktere"]
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Einstellungen", "Seite", "Top 5", "Charaktere", "Chat"]
     assert window.action_buttons[2].text() == "Einlesen + öffnen"
     window.cmb_lang.setCurrentIndex(window.cmb_lang.findData("en"))
     window.on_language()
@@ -1730,7 +1730,7 @@ MAGE_PAGE = {"type": "class", "value": "MAGE", "for": ["page"]}
 
 
 def test_the_characters_tab_is_the_fourth_and_is_named_in_both_languages(window):
-    assert window.tabs.count() == 4 and main_window.TAB_CHARS == 3
+    assert window.tabs.count() == 5 and main_window.TAB_CHARS == 3
     assert window.tabs.tabText(main_window.TAB_CHARS) == "Characters"
     window.cmb_lang.setCurrentIndex(window.cmb_lang.findData("de"))
     window.on_language()

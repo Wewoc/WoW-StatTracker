@@ -130,9 +130,16 @@ ON_PC = (
     (("Top 5, groups and Excel", "Top 5, Gruppen und Excel"),
      ("Five tiles of your choice, groups by class, race, faction or realm, the played time by class as a heatmap, and an Excel export.",
       "Fünf Kacheln deiner Wahl, Gruppen nach Klasse, Rasse, Fraktion oder Realm, die Spielzeit nach Klasse als Heatmap und ein Excel-Export.")),
+    (("Ask your statistics", "Frag deine Statistiken"),
+     ("Optional <em>Chat</em> tab: ask in your own words, and a model running on your computer (Ollama or Magnitude) answers. Known "
+      "problem: small models often get the year wrong, so write it with every date. Or connect your own AI program through MCP, "
+      "read-only and off by default.",
+      "Optionaler Reiter <em>Chat</em>: in eigenen Worten fragen, und ein Modell auf deinem Rechner (Ollama oder Magnitude) antwortet. "
+      "Bekanntes Problem: Kleine Modelle irren sich oft beim Jahr, schreib es deshalb zu jedem Datum. Oder binde dein eigenes "
+      "KI-Programm über MCP an, nur lesend und standardmäßig aus.")),
     (("Your data stays with you", "Deine Daten bleiben bei dir"),
-     ("Every scan is kept in a local database. No account, no cloud. Characters can be left out or deleted.",
-      "Jeder Scan bleibt in einer lokalen Datenbank. Kein Konto, keine Cloud. Charaktere lassen sich weglassen oder löschen.")),
+     ("Every scan is kept in a local database. No account, no cloud service of ours. Characters can be left out or deleted.",
+      "Jeder Scan bleibt in einer lokalen Datenbank. Kein Konto, kein Cloud-Dienst von uns. Charaktere lassen sich weglassen oder löschen.")),
 )
 
 # (file stem, class of the figure, width, height, (alt en, alt de), (caption en, caption de))
@@ -219,10 +226,14 @@ FAQ = (
       "<strong>Retail</strong> und <strong>WoW Forever</strong> sind getestet und funktionieren. <strong>BC Anniversary</strong> funktioniert <em>nicht</em>: Es "
       "stellt keine Statistiken bereit. Alle anderen Versionen sind ungetestet.")),
     (("Is my data sent anywhere?", "Werden meine Daten irgendwohin gesendet?"),
-     ("No. Statistics, database and pages stay on your computer. The only network requests are the optional checks for a new release on "
-      "GitHub and the downloads you start.",
-      "Nein. Statistiken, Datenbank und Seiten bleiben auf deinem Rechner. Die einzigen Netzwerkanfragen sind die optionalen Prüfungen auf "
-      "ein neues Release bei GitHub und die Downloads, die du auslöst.")),
+     ("StatTracker sends none of it. Statistics, database and pages stay on your computer; its only requests that leave it are the "
+      "optional checks for a new release on GitHub and the downloads you start. The optional chat talks to a model server on your own "
+      "computer. One case you choose yourself: if you connect your own AI program (MCP) and it uses a cloud model, what it asks for "
+      "goes to its provider.",
+      "StatTracker sendet nichts davon. Statistiken, Datenbank und Seiten bleiben auf deinem Rechner; seine einzigen Anfragen nach "
+      "außen sind die optionalen Prüfungen auf ein neues Release bei GitHub und die Downloads, die du auslöst. Der optionale Chat "
+      "spricht mit einem Modell-Server auf deinem eigenen Rechner. Einen Fall wählst du selbst: Bindest du dein eigenes KI-Programm "
+      "an (MCP) und es nutzt ein Cloud-Modell, geht das Abgefragte an dessen Anbieter.")),
     (("Where do the item pictures and maps come from?", "Woher kommen die Item-Bilder und Karten?"),
      ("From the game files of your own WoW installation, read-only and on your computer. They belong to Blizzard Entertainment and are not "
       "part of StatTracker. You can switch the reading off in the settings.",

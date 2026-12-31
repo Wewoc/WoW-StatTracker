@@ -27,15 +27,16 @@ from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboB
                              QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from app import actions, dialogs, page_bridge, qt_style
+from app.chat_tab import ChatTab
 from app.suggest_list import ShowAllOnClick, SuggestionDelegate
 from app.qwebengine_hardening import harden
-from core import app_info, config, i18n, paths, theme, updater
+from core import app_info, config, i18n, paths, server_flag, theme, updater
 from core.i18n import t
 from game import wow_install
 from rules import char_names, char_rules
 from store import db_backup
 
-TAB_SETTINGS, TAB_PAGE, TAB_TOP5, TAB_CHARS = 0, 1, 2, 3
+TAB_SETTINGS, TAB_PAGE, TAB_TOP5, TAB_CHARS, TAB_CHAT = 0, 1, 2, 3, 4
 LOCAL_SCHEMES = ("file", "about", "data", "blob", "qrc")
 
 
@@ -231,6 +232,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._build_page_tab(), "")
         self.tabs.addTab(self._build_top5_tab(), "")
         self.tabs.addTab(self._build_chars_tab(), "")
+        self.chat = ChatTab(self)
+        self.tabs.addTab(self.chat, "")
         self.tabs.currentChanged.connect(self._tab_changed)
         self.lbl_status = QLabel()
         self.lbl_status.setObjectName("status")
@@ -553,6 +556,8 @@ class MainWindow(QMainWindow):
         self.tabs.setTabText(TAB_TOP5, t("tab_top5"))
         self.tabs.setTabText(TAB_PAGE, t("tab_page"))
         self.tabs.setTabText(TAB_CHARS, t("tab_chars"))
+        self.tabs.setTabText(TAB_CHAT, t("tab_chat"))
+        self.chat.retranslate()
         for tab in self.page_views.values():
             tab.retranslate()
         self._label_tile_combos()
@@ -672,6 +677,9 @@ class MainWindow(QMainWindow):
             return
         if index == TAB_CHARS:
             self._chars_load()
+            return
+        if index == TAB_CHAT:
+            self.chat.shown()
             return
         if index != TAB_TOP5 or self._busy:
             return
@@ -1451,6 +1459,7 @@ class MainWindow(QMainWindow):
         self._busy = busy
         for button in self.action_buttons:
             button.setEnabled(not busy)
+        self.chat.busy_changed()
         self.status_message(message if busy else t("status_ready"))
 
     def run_in_thread(self, work, done, message):
@@ -1826,6 +1835,11 @@ class MainWindow(QMainWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _apply_update(self, payload):
+        if server_flag.running(paths.base_dir()):     # it runs from this folder: the files under it would be swapped
+            self._update_open = False
+            self.write(t("update_server_running"), "err")
+            dialogs.error(self, t("update_server_running"))
+            return
         self.write(t("update_applying"), "ok")
         try:
             updater.launch_helper(paths.base_dir(), payload, [os.getpid()], restart=True)
@@ -1839,6 +1853,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """The views and their pages go before the profile they belong to (Qt wants that order). The pages are destroyed while they are still in
         `page_stack`: it reports a change of the current page for each (the object is half destroyed then, `_load_shown` could not use it), so it is silenced first."""
+        self.chat.shut_down()
         self.page_stack.blockSignals(True)
         for tab in self.page_views.values():
             tab.shut_down()
