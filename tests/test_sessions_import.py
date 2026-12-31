@@ -643,6 +643,9 @@ ZONES = {"m1432": {"time": 600, "afk": 30, "gather": {"herb": {"nodes": 2, "item
 NAMES = {"zoneNames": {"m1432": "Loch Modan", "taxi": "Travel"}, "itemNames": {2449: "Earthroot", 765: "Silverleaf", 2770: "Copper Ore"}}
 
 
+UNKNOWN = (None, None, None, None)                  # combat, dead, rested, group of a zone the addon did not count them for
+
+
 def zones(conn):
     """Every row of the three tables of the zones, with the character; rows that hang on no session show with None."""
     out = []
@@ -660,7 +663,7 @@ def names(conn):
 def test_the_zones_and_what_was_gathered_are_stored_with_their_names(conn):
     assert counted(importer.import_sessions(conn, table(rec(zones=ZONES), **NAMES))) == SessionsResult("ok", new=1)
     times, gather, items = zones(conn)
-    assert times == [("A-B", "m1432", 600, 30), ("A-B", "taxi", 120, None)]                   # an AFK time that is not known stays unknown
+    assert times == [("A-B", "m1432", 600, 30, *UNKNOWN), ("A-B", "taxi", 120, None, *UNKNOWN)]   # what is not known stays unknown
     assert gather == [("A-B", "m1432", "herb", 2), ("A-B", "m1432", "mine", 1)]
     assert items == [("A-B", "m1432", "herb", 765, 1), ("A-B", "m1432", "herb", 2449, 3), ("A-B", "m1432", "mine", 2770, 4)]
     assert names(conn) == ([("m1432", "Loch Modan"), ("taxi", "Travel")], [(765, "Silverleaf"), (2449, "Earthroot"), (2770, "Copper Ore")])
@@ -716,12 +719,31 @@ def test_an_unusable_part_of_the_gathering_is_left_out_and_the_time_is_kept(conn
     result = importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5, "gather": gather}})))
     assert result.status == "ok" and result.parts == parts
     times, kinds, items = zones(conn)
-    assert times == [("A-B", "m1", 5, None)] and len(kinds) == kept_gather and len(items) == kept_items
+    assert times == [("A-B", "m1", 5, None, *UNKNOWN)] and len(kinds) == kept_gather and len(items) == kept_items
 
 
 def test_an_unusable_afk_time_is_unknown_and_counted(conn):
     result = importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5, "afk": -2}})))
-    assert result.parts == 1 and zones(conn)[0] == [("A-B", "m1", 5, None)]
+    assert result.parts == 1 and zones(conn)[0] == [("A-B", "m1", 5, None, *UNKNOWN)]
+
+
+def test_the_times_of_a_zone_are_stored_each_in_its_column(conn):
+    entry = {"time": 600, "afk": 1, "combat": 2, "dead": 3, "rested": 0, "group": 5}
+    assert importer.import_sessions(conn, table(rec(zones={"m1": entry}))).parts == 0
+    assert conn.execute("SELECT seconds, afk_seconds, combat_seconds, dead_seconds, rested_seconds, group_seconds "
+                        "FROM session_zones").fetchall() == [(600, 1, 2, 3, 0, 5)]
+
+
+@pytest.mark.parametrize("field", ["combat", "dead", "rested", "group"])
+def test_an_unusable_time_of_a_zone_is_unknown_and_counted(conn, field):
+    result = importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5, field: -2}})))
+    assert result.parts == 1 and zones(conn)[0] == [("A-B", "m1", 5, None, *UNKNOWN)]
+
+
+def test_a_stored_session_gets_the_new_times_from_the_next_import(conn):
+    importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5}})))
+    assert importer.import_sessions(conn, table(rec(zones={"m1": {"time": 5, "combat": 4}}))).updated == 1
+    assert zones(conn)[0] == [("A-B", "m1", 5, None, 4, None, None, None)]
 
 
 def test_a_new_name_replaces_the_old_one_and_unusable_names_are_counted(conn):
@@ -744,7 +766,7 @@ def test_the_zones_of_the_new_key_stay_when_it_is_not_older(conn):
     twin_scans(conn)
     importer.import_sessions(conn, table(rec(key=OLD, stop=1600, zones=ZONES), rec(key=NEW, stop=1600, zones={"m1": {"time": 1}})))
     importer.fold_chars(conn, {OLD: NEW})
-    assert zones(conn) == [[(NEW, "m1", 1, None)], [], []]                                    # the dropped one leaves no row behind
+    assert zones(conn) == [[(NEW, "m1", 1, None, *UNKNOWN)], [], []]                                    # the dropped one leaves no row behind
 
 
 def test_deleting_a_character_leaves_no_row_of_its_zones(conn):

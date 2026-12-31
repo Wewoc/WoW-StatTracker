@@ -530,7 +530,7 @@ def test_schema_8_gets_the_tables_of_the_flights_empty_and_everything_else_stays
     db_schema.init_db(db).close()
     assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db") and rows(db) == before
     conn = sqlite3.connect(db)
-    assert conn.execute("SELECT * FROM session_zones").fetchall() == [(1, "taxi", 60, 0)]
+    assert conn.execute("SELECT * FROM session_zones").fetchall() == [(1, "taxi", 60, 0, None, None, None, None)]
     assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V9_TABLES] == [0, 0]
     conn.close()
     (copy,) = migration_copies(tmp_path)
@@ -591,4 +591,58 @@ def test_a_failing_step_to_schema_12_leaves_the_database_at_schema_11(tmp_path, 
     with pytest.raises(sqlite3.OperationalError):
         db_schema.init_db(db)
     assert version(db) == 11 and layout(db) == before                     # the first column was rolled back with it
+    assert migration_copies(tmp_path)
+
+
+ZONE_STATE_COLUMNS = ["combat_seconds", "dead_seconds", "rested_seconds", "group_seconds"]
+
+
+def make_v12(tmp_path, monkeypatch):
+    """A database of schema 12 with one zone of a session: a database of schema 0 taken through the steps up to 12."""
+    path = tmp_path / "v12.db"
+    with monkeypatch.context() as patch:
+        patch.setattr(db_schema, "SCHEMA_VERSION", 12)
+        make_v01(path)
+        db_schema.init_db(path).close()
+    shutil.rmtree(tmp_path / "backups")
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO sessions(char_key, started_at, stopped_at) VALUES ('A-B', 100, 160)")
+    conn.execute("INSERT INTO session_zones VALUES (1, 'm1425', 60, 5)")
+    conn.execute("INSERT INTO session_flights VALUES (1, '1414:1,1:2,2', 3)")
+    conn.commit()
+    conn.close()
+    assert version(path) == 12
+    return path
+
+
+def zone_rows(path):
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("SELECT * FROM session_zones").fetchall()
+    finally:
+        conn.close()
+
+
+def test_schema_12_gets_the_times_of_a_zone_empty_and_every_zone_stays(tmp_path, monkeypatch):
+    db_schema.init_db(tmp_path / "new.db").close()
+    db = make_v12(tmp_path, monkeypatch)
+    db_schema.init_db(db).close()
+    assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db")
+    assert [c for c, _t in columns(db, "session_zones")][-4:] == ZONE_STATE_COLUMNS
+    assert zone_rows(db) == [(1, "m1425", 60, 5, None, None, None, None)]     # not known is NULL, never 0
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT * FROM session_flights").fetchall() == [(1, "1414:1,1:2,2", 3, None)]
+    conn.close()
+    (copy,) = migration_copies(tmp_path)
+    assert copy.name.endswith(f".pre-v{SCHEMA_VERSION}.bak") and version(copy) == 12
+    assert zone_rows(copy) == [(1, "m1425", 60, 5)]
+
+
+def test_a_failing_step_to_schema_13_leaves_the_database_at_schema_12(tmp_path, monkeypatch):
+    db = make_v12(tmp_path, monkeypatch)
+    before = layout(db)
+    monkeypatch.setattr(db_schema, "TABLES_V13", (*db_schema.TABLES_V13[:1], "CREATE TABLE broken ("))
+    with pytest.raises(sqlite3.OperationalError):
+        db_schema.init_db(db)
+    assert version(db) == 12 and layout(db) == before
     assert migration_copies(tmp_path)

@@ -33,10 +33,12 @@
 --                                                          for a session that was not counted (never 0); `stop` is the money of the last
 --                                                          observation (an event or a reading), `sampled` is the time of the last reading
 --   stats = { [107] = { start, stop }, [1487] = ..., [60] = ..., [98] = ..., [328] = ... }   the five live statistics, absolute values
---   zones = { [zone] = { time, afk, gather } }                where the time went and what was gathered there, counted by
---                                                            StatTrackerGather.lua (its header says what a zone and gather are);
+--   zones = { [zone] = { time, afk, gather, combat, dead, rested, group } }   where the time went and what was gathered there, counted by
+--                                                            StatTrackerGather.lua (its header says what a zone and the fields are);
 --                                                            the names are in StatTrackerSessions.zoneNames and itemNames
 --   flights = { [route] = how often }                       the complete flights on flight paths, also from StatTrackerGather.lua (missing: none);
+--   flightTimes = { [route] = seconds }                     how long these flights took together (a route is missing when not every one of its
+--                                                            flights was timed; not kept in totals);
 --                                                            the way of every route is once in StatTrackerSessions.flightRoutes
 -- A value that is not known is missing from the record, never 0. Only finite numbers are saved (the program reads this file and stops
 -- on anything else, e.g. inf or nan).
@@ -311,12 +313,13 @@ end
 local function Flights(s, was)
     local gather = ns.Gather
     if type(gather) == "table" and Have(gather.Flights) then
-        local ok, flights, ways = pcall(gather.Flights, s.key, s.start)
+        local ok, flights, ways, times = pcall(gather.Flights, s.key, s.start)
         if ok and type(flights) == "table" and type(ways) == "table" and not NonFinite(flights) and not NonFinite(ways) then
-            return flights, ways
+            if type(times) ~= "table" or not next(times) or NonFinite(times) then times = nil end
+            return flights, ways, times
         end
     end
-    return type(was.flights) == "table" and was.flights or nil
+    return type(was.flights) == "table" and was.flights or nil, nil, type(was.flightTimes) == "table" and was.flightTimes or nil
 end
 
 -- For the details window (read only): the zones of a character, of the session `start` or of everything counted (all = true: the totals
@@ -456,8 +459,9 @@ local function Store(b, s, startStats, startMoney)
     end
     record.stats = stats
     record.zones = zones
-    local flights, ways = Flights(s, was)
+    local flights, ways, times = Flights(s, was)
     record.flights = flights
+    record.flightTimes = times
     if NonFinite(record) then return false end
 
     AddNames("zoneNames", zoneNames)

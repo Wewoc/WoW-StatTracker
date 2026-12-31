@@ -184,3 +184,40 @@ def test_forgetting_removes_the_pages_and_the_minimap_files_but_not_the_terrain(
         (zones / name).write_bytes(b"x")
     move_map.forget(tmp_path / "stats.html", tmp_path / "icons")
     assert names(tmp_path) == [] and [p.name for p in zones.iterdir()] == ["zone-m1413-abc.png"]
+
+
+def session(conn, key, start, stop, zones, flights=None, times=None):
+    entry = {"key": key, "start": start, "stop": stop, "zones": zones}
+    if flights:
+        entry.update(flights=flights, flightTimes=times or {})
+    variable = {"version": 1, "sessions": {1: entry}, "flightRoutes": {"r": {"map": 1414, "path": "1,1;2,2"}}}
+    assert importer.import_sessions(conn, variable).status == "ok"
+
+
+def test_the_recording_starts_with_the_earliest_source_of_a_character(conn):
+    record(conn, ALICE, "m1413:200x133", "foot", "1,2,3", source="50-000001")
+    assert move_map.recording_starts(conn, {ALICE, BOB}) == {ALICE: 50, BOB: 100}
+    assert move_map.recording_starts(conn, {BOB}) == {BOB: 100}
+
+
+def test_the_stay_counts_the_sessions_since_the_recording_and_says_what_not_all_know(conn):
+    session(conn, ALICE, 10, 90, {"m1413": {"time": 999, "afk": 9}})                       # ended before the recording began
+    session(conn, ALICE, 200, 800, {"m1413": {"time": 500, "afk": 0}})                     # an addon without the new times
+    session(conn, ALICE, 900, 1500, {"m1413": {"time": 400, "afk": 20, "combat": 30}, "m5": {"time": 7}})
+    stay = move_map.read_stay(conn, {ALICE: 100}, {"m1413"})
+    assert stay == {"m1413": {ALICE: {"since": 100, "seconds": 900, "parts": {"afk": [20, 200, True], "combat": [30, 900, False]}}}}
+
+
+def test_the_flight_time_is_per_continent_and_counts_what_was_timed(conn):
+    session(conn, ALICE, 200, 800, {}, {"r": 2}, {"r": 90})
+    session(conn, ALICE, 900, 1500, {}, {"r": 1})
+    session(conn, ALICE, 10, 90, {}, {"r": 5}, {"r": 500})
+    assert move_map.read_flight_time(conn, {ALICE: 100}) == {ALICE: {"1414": {"seconds": 90, "timed": 2, "count": 3}}}
+
+
+def test_the_pages_carry_the_stay_and_the_flight_time(conn, tmp_path):
+    session(conn, ALICE, 200, 800, {"m1413": {"time": 500}}, {"r": 1}, {"r": 40})
+    write(conn, tmp_path)
+    assert data_of(tmp_path / "stats_map" / "zone-m1413.html")["stay"][ALICE]["seconds"] == 500
+    assert data_of(tmp_path / "stats_map" / "zone-m99.html")["stay"] == {}
+    assert data_of(tmp_path / "stats_map" / "index.html")["flighttime"] == {ALICE: {"1414": {"seconds": 40, "timed": 1, "count": 1}}}

@@ -74,7 +74,9 @@ Die Karte entsteht aus deiner eigenen WoW-Installation: Beim Einlesen setzt Stat
 
 ## Bewegungskarte
 
-Ab Addon 0.6.1 merkt sich das Addon einmal je Sekunde, wo du bist, während du dich bewegst, und wie: zu Fuß, schwimmend, auf dem Mount, fliegend oder in einer Druidengestalt. Gezählt werden die Sekunden je Stelle der Zone, nicht die Reihenfolge, es ist also eine Heatmap und keine Route. Stehen, Flugrouten, Instanzen, Fahrzeuge und die Zeit als Geist zählen nicht. Mit `/statmoves off` (oder dem Kontrollkästchen in den Optionen des Spiels) schaltest du es aus; `/statmoves reset` löscht das Aufgezeichnete.
+Ab Addon 0.6.1 merkt sich das Addon einmal je Sekunde, wo du bist, während du dich bewegst, und wie: zu Fuß, schwimmend, auf dem Mount, fliegend oder in einer Druidengestalt. Gezählt werden die Sekunden je Stelle der Zone, nicht die Reihenfolge, es ist also eine Heatmap und keine Route. Stehen, Flugrouten, Instanzen, Fahrzeuge und die Zeit als Geist zählen nicht als Bewegung. Mit `/statmoves off` (oder dem Kontrollkästchen in den Optionen des Spiels) schaltest du es aus; `/statmoves reset` löscht das Aufgezeichnete.
+
+Ab Addon 0.6.3 zeigt eine Zonenseite außerdem deinen gesamten **Aufenthalt** in der Zone seit Beginn der Bewegungsaufzeichnung und wie viel davon du in Bewegung, im Kampf, tot, erholt, in einer Gruppe oder AFK warst. Diese Zeilen überschneiden sich und lassen sich nicht addieren. Auf dem Kontinent zählt die Zeit der Flüge zu **Mounts and more** (Flüge ab dann).
 
 Im Programm hat der Block **Karte** den Link *Bewegungskarte öffnen*. Dort wählst du den Kontinent und klickst eine Zone an; die Zone erscheint als Minikarte des Spiels (Kalimdor und Östliche Königreiche, sonst als gemalte Karte), mit Zoom per Mausrad. Neben der Karte stehen die Bewegungszeit und der Anteil jeder Fortbewegungsart; Mounts und Reisegestalten sind als **Mounts and more** zusammengefasst, und ein Klick auf eine Zeile zeigt nur diese Art. Im Spiel bietet das Kartenfenster des Addons für den gespielten Charakter **Bewegung** an, und ein Klick auf eine Zone zeigt sie groß.
 

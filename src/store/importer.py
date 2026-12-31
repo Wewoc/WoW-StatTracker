@@ -409,10 +409,10 @@ SESSION_COLUMNS = ("stopped_at", "sampled_at", "afk_seconds", "played_total", "p
                    "money_start", "money_stop", "money_gained", "money_spent")
 # what hangs on a session, one row per entry: table -> its columns after session_id (the key in read_session's result is the table without "session_")
 SESSION_DETAILS = {"session_stats": ("stat_id", "start_value", "stop_value"),
-                   "session_zones": ("zone", "seconds", "afk_seconds"),
+                   "session_zones": ("zone", "seconds", "afk_seconds", "combat_seconds", "dead_seconds", "rested_seconds", "group_seconds"),
                    "session_gather": ("zone", "kind", "nodes"),
                    "session_gather_items": ("zone", "kind", "item_id", "count"),
-                   "session_flights": ("route", "count")}
+                   "session_flights": ("route", "count", "seconds")}
 
 
 class SessionsResult(NamedTuple):
@@ -451,6 +451,9 @@ def _id(value):
     return _session_int(value, low=1) if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+ZONE_TIMES = ("afk", "combat", "dead", "rested", "group")   # the optional times of a zone, in the order of their columns in session_zones
+
+
 def _read_zones(zones):
     """(zones, gather, items, parts) of record.zones: the rows of the three tables, sorted, and the number of unusable entries. A zone without a
     usable time is left out with what hangs on it; a kind of gathering needs its number of nodes and a table of items; an item an id and a count."""
@@ -464,9 +467,9 @@ def _read_zones(zones):
         if not isinstance(zone, str) or not zone or seconds is None:
             parts += 1
             continue
-        afk = _session_real(entry.get("afk"))
-        parts += afk is None and entry.get("afk") is not None
-        times.append((zone, seconds, afk))
+        extra = [_session_real(entry.get(field)) for field in ZONE_TIMES]
+        parts += sum(value is None and entry.get(field) is not None for field, value in zip(ZONE_TIMES, extra))
+        times.append((zone, seconds, *extra))
         kinds = entry.get("gather")
         if kinds is None:
             continue
@@ -489,15 +492,22 @@ def _read_zones(zones):
     return sorted(times), sorted(gather), sorted(items), parts
 
 
-def _read_flights(flights):
-    """(rows, parts) of record.flights: (route, count) sorted, and the number of unusable entries. A count is at least 1."""
+def _read_flights(flights, times):
+    """(rows, parts) of record.flights and record.flightTimes: (route, count, seconds or None) sorted, and the number of unusable entries. A
+    count is at least 1; a time without its flight is ignored."""
     if flights is None:
         return [], 0
     if not isinstance(flights, dict):
         return [], 1
     rows = [(route, _session_int(count, low=1)) for route, count in flights.items() if isinstance(route, str) and route]
     rows = sorted(row for row in rows if row[1] is not None)
-    return rows, len(flights) - len(rows)
+    parts = len(flights) - len(rows)
+    if times is not None and not isinstance(times, dict):
+        parts += 1
+    times = times if isinstance(times, dict) else {}
+    seconds = {route: _session_real(times.get(route)) for route, _count in rows}
+    parts += sum(seconds[route] is None and times.get(route) is not None for route, _count in rows)
+    return [(route, count, seconds[route]) for route, count in rows], parts
 
 
 def read_session(record):
@@ -543,7 +553,7 @@ def read_session(record):
         found.append((stat_id, *values))
     found.sort()
     zones, gather, items, bad = _read_zones(record.get("zones"))
-    flights, unusable = _read_flights(record.get("flights"))
+    flights, unusable = _read_flights(record.get("flights"), record.get("flightTimes"))
     parts += bad + unusable
     return {"key": key, "started_at": start, "stopped_at": stop, "sampled_at": take(record.get("sampled"), _session_int),
             "afk_seconds": take(record.get("afk"), _session_real), "played_total": take(record.get("playedTotal"), _session_real),

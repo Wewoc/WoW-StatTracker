@@ -74,7 +74,9 @@ The map is drawn from your own WoW installation: while reading the data StatTrac
 
 ## Movement map
 
-From addon 0.6.1 on the addon notes once a second where you are while you move, and how: on foot, swimming, on a mount, flying or in a druid's form. It counts the seconds per spot of the zone, not the order, so this is a heat map and not a route. Standing still, flight paths, instances, vehicles and the time as a ghost are not counted. Switch it off with `/statmoves off` (or the check box in the game's options); `/statmoves reset` deletes what was recorded.
+From addon 0.6.1 on the addon notes once a second where you are while you move, and how: on foot, swimming, on a mount, flying or in a druid's form. It counts the seconds per spot of the zone, not the order, so this is a heat map and not a route. Standing still, flight paths, instances, vehicles and the time as a ghost are not counted as movement. Switch it off with `/statmoves off` (or the check box in the game's options); `/statmoves reset` deletes what was recorded.
+
+From addon 0.6.3 on, a zone page also shows your whole **time in the zone** since the movement is recorded, and how much of it you were moving, in combat, dead, resting, in a group or away from the keyboard. These lines overlap and do not add up. On the continent, the time of the flights counts to **Mounts and more** (flights made from then on).
 
 In the program the block **Map** has the link *Open the movement map*. There you choose the continent and click a zone; the zone is shown as the minimap of the game (Kalimdor and the Eastern Kingdoms, else as the painted map), with mouse wheel zoom. Next to the map stand the time on the move and the share of each way of moving; mounts and travel forms are summed up as **Mounts and more**, and a click on a line shows only that way. In game, the map window of the addon offers **Movement** for the character you play, and a click on a zone shows it large.
 

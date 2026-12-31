@@ -8,7 +8,7 @@
 import pytest
 
 from test_gather_lua import FILES, boot, move, zones
-from test_sessions_lua import count, logout, record, reload_ui, wait
+from test_sessions_lua import boot as boot_files, count, enter, logout, record, reload_ui, wait
 
 pytest.importorskip("lupa")
 
@@ -357,3 +357,32 @@ def test_a_zone_without_a_usable_place_names_nothing(lua, rect):
     fly(lua, (0.1, 0.2), (0.3, 0.2))
     wait(lua, 70)
     assert names(lua) == {OUT: (None, None)}
+
+
+def times(lua, index=1):
+    table = record(lua, index).flightTimes
+    return None if table is None else dict(table.items())
+
+
+def test_the_seconds_of_a_route_are_added_up_and_go_on_over_a_reload(lua):
+    fly(lua, (0.1, 0.2), (0.3, 0.2))                                # 2 s to the flag, 5 s to the second point
+    fly(lua, (0.1, 0.2), (0.2, 0.25), (0.3, 0.2))                   # 12 s
+    reload_ui(lua, FILES)
+    wait(lua, 5)
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    logout(lua)
+    assert flights(lua) == {OUT: 3} and times(lua) == {OUT: 26}
+
+
+def test_a_route_with_a_flight_that_was_never_timed_has_no_time(lua):
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    logout(lua)
+    lua.execute("StatTrackerSessions.sessions[1].flightTimes = nil")      # a record of the addon before the times
+    boot_files(lua, FILES)
+    enter(lua, initial=False)
+    wait(lua, 5)
+    fly(lua, (0.1, 0.2), (0.3, 0.2))
+    fly(lua, (0.3, 0.2), (0.1, 0.2))
+    logout(lua)
+    assert flights(lua) == {OUT: 2, "1414:3000,2000:1000,2000": 1}
+    assert times(lua) == {"1414:3000,2000:1000,2000": 7}

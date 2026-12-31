@@ -76,6 +76,72 @@ def read_movement(conn, keys):
     return zones
 
 
+STAY_FIELDS = ("afk", "combat", "dead", "rested", "group")      # the times of a zone of a session besides the whole stay
+
+
+def _columns(conn, table):
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def recording_starts(conn, keys):
+    """{character: when its movement began to be recorded, in epoch seconds}: the earliest of its recordings, read from the name of the
+    source ("<time>-<number>", made by the addon). Sessions are only counted from then on, so that they cover what the movement covers."""
+    starts = {}
+    if _columns(conn, "movement"):
+        for key, source in conn.execute("SELECT DISTINCT char_key, source FROM movement"):
+            began = source.split("-")[0]
+            if key in keys and re.fullmatch(r"[0-9]{1,12}", began):
+                starts[key] = min(int(began), starts.get(key, int(began)))
+    return starts
+
+
+def read_stay(conn, starts, zones):
+    """{zone: {key: {"since", "seconds", "parts": {field: [seconds, start of the first session that knows it, all sessions know it]}}}}: the
+    time of the sessions in these zones since the movement is recorded. A field that no session knows is left out, never 0."""
+    have = _columns(conn, "session_zones")
+    if "seconds" not in have:
+        return {}
+    picked = ", ".join(f"z.{field}_seconds" if f"{field}_seconds" in have else "NULL" for field in STAY_FIELDS)
+    stay = {}
+    for key, started, stopped, zone, seconds, *values in conn.execute(
+            f"SELECT s.char_key, s.started_at, s.stopped_at, z.zone, z.seconds, {picked} FROM session_zones z "
+            "JOIN sessions s USING (session_id) ORDER BY s.started_at, s.session_id"):
+        if zone not in zones or key not in starts or stopped <= starts[key]:
+            continue
+        entry = stay.setdefault(zone, {}).setdefault(key, {"since": starts[key], "seconds": 0, "count": 0, "parts": {}})
+        entry["seconds"] += seconds
+        entry["count"] += 1
+        for field, value in zip(STAY_FIELDS, values):
+            if value is not None:
+                part = entry["parts"].setdefault(field, [0, started, 0])
+                part[0] += value
+                part[2] += 1
+    for found in stay.values():
+        for entry in found.values():
+            count = entry.pop("count")
+            for part in entry["parts"].values():
+                part[2] = part[2] == count
+    return stay
+
+
+def read_flight_time(conn, starts):
+    """{key: {map id as text: {"seconds", "timed": flights with a time, "count": all flights}}} since the movement is recorded."""
+    if "seconds" not in _columns(conn, "session_flights"):
+        return {}
+    found = {}
+    for key, stopped, map_id, count, seconds in conn.execute(
+            "SELECT s.char_key, s.stopped_at, r.map_id, f.count, f.seconds FROM session_flights f "
+            "JOIN sessions s USING (session_id) JOIN flight_routes r USING (route)"):
+        if key not in starts or stopped <= starts[key]:
+            continue
+        entry = found.setdefault(key, {}).setdefault(str(map_id), {"seconds": 0, "timed": 0, "count": 0})
+        entry["count"] += count
+        if seconds is not None:
+            entry["seconds"] += seconds
+            entry["timed"] += count
+    return found
+
+
 def _art_entries(conn, zones):
     """The zone pictures of the database as map_art.extract_zones takes them."""
     entries = []
@@ -207,6 +273,9 @@ def write(conn, payload, html_path, icons_dir=None, game_dir=None, product=None,
     pictures = {str(entry["map_id"]): _uri(map_art.image_path(maps_dir, entry)) for entry in entries} if maps_dir else {}
     arts = {entry["zone"]: entry for entry in art}
 
+    starts = recording_starts(conn, set(keys))
+    stay = read_stay(conn, starts, set(movement))
+
     listed, written = [], {INDEX}
     for zone, found in sorted(movement.items()):
         name = names.get(zone) or zone
@@ -223,14 +292,15 @@ def write(conn, payload, html_path, icons_dir=None, game_dir=None, product=None,
         listed.append({"zone": zone, "name": name, "file": page, "place": places.get(zone), "area": outlines.get(zone),
                        "totals": totals})
         zone_data = {**common, "kind": "zone", "name": name, "image": image, "grid": found["grid"], "rows": found["rows"],
-                     "width": width, "height": height, "minimap": bool(mini), "tiles": tiles,
+                     "width": width, "height": height, "minimap": bool(mini), "tiles": tiles, "stay": stay.get(zone, {}),
                      "cells": {key: {way: sorted(cells.items()) for way, cells in ways.items()} for key, ways in found["chars"].items()}}
         _put(folder(html_path) / page, _document(template, zone_data))
 
     flights = page_payload._flights(conn, set(keys)) or {"chars": {}, "routes": {}}
     continents = {map_id: {"name": entry.get("name") or map_id, "width": entry.get("width") or 1002, "height": entry.get("height") or 668,
                            "image": pictures.get(map_id)} for map_id, entry in maps.items()}
-    index = {**common, "kind": "index", "zones": listed, "maps": continents, "flights": flights}
+    index = {**common, "kind": "index", "zones": listed, "maps": continents, "flights": flights,
+             "flighttime": read_flight_time(conn, starts)}
     _put(folder(html_path) / INDEX, _document(template, index))
     remove(html_path, keep=written)
     return {"href": quote(f"{folder(html_path).name}/{INDEX}")}, lines

@@ -43,6 +43,8 @@
   .shares { flex: 0 1 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: .9rem; }
   .shares .head { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 6px; font-size: 1rem; }
   .shares .head b { white-space: nowrap; }
+  #stay { margin-bottom: 14px; }
+  #stay .note { margin: 0 0 4px; }
   .shares tr.meter td { padding: 0 0 5px; }
   .shares tr.meter div { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
   .shares tr.meter i { display: block; height: 100%; background: var(--gold); }
@@ -75,7 +77,7 @@
 </div>
 <div class="key"><span id="less"></span><i></i><span id="more"></span></div>
 </div>
-<div class="shares" id="shares" hidden><div class="head"><span id="shareTitle"></span><b id="shareTotal"></b></div><table id="shareRows"></table><div class="note" id="flown"></div></div>
+<div class="shares" id="shares" hidden><div id="stay" hidden><div class="head"><span id="stayTitle"></span><b id="stayTotal"></b></div><div class="note" id="staySince"></div><table id="stayRows"></table></div><div class="head"><span id="shareTitle"></span><b id="shareTotal"></b></div><table id="shareRows"></table><div class="note" id="flown"></div></div>
 </div>
 <ul id="list"></ul>
 <div class="note" id="note"></div>
@@ -152,8 +154,47 @@ function rampFor(numbers) {
 // the ways that are for getting somewhere: shown together as "travel time 2"
 const TRAVEL = ["mount", "fly", "travel", "aquatic", "flightform", "wolf", "cheetah", "pack"];
 
+const day = epoch => new Date(epoch * 1000).toLocaleDateString(DATA.lang, {day: "2-digit", month: "2-digit"});
+const share = (value, total) => { const part = value * 100 / total; return part < 0.5 ? "< 1 %" : Math.round(part) + " %"; };
+
+// The stay in this zone over the sessions since the movement is recorded, and what of it was moving, fighting and so on. The lines overlap
+// each other. Without sessions for every chosen character, or with more movement than stay, there is nothing to show.
+function drawStay() {
+  const keys = Object.keys(DATA.cells).filter(key => !state.c || key === state.c);
+  let moving = 0;
+  for (const key of keys) for (const cells of Object.values(DATA.cells[key])) for (const cell of cells) moving += cell[1];
+  const known = keys.length && keys.every(key => DATA.stay[key]);
+  const entries = known ? keys.map(key => DATA.stay[key]) : [];
+  const total = entries.reduce((sum, entry) => sum + entry.seconds, 0);
+  $("stay").hidden = !total || moving > total;
+  if ($("stay").hidden) return;
+  $("stayTitle").textContent = UI.movemap_stay + " · " + DATA.name;
+  $("stayTotal").textContent = duration(total);
+  $("staySince").textContent = UI.movemap_since.replace("{date}", day(Math.min(...entries.map(entry => entry.since))));
+  const table = $("stayRows");
+  table.textContent = "";
+  const row = (text, value, note) => {
+    if (!value) return;
+    const tr = table.insertRow();
+    tr.insertCell().textContent = text;
+    tr.insertCell().textContent = duration(value);
+    tr.insertCell().textContent = note;
+  };
+  row(UI.movemap_of_moving, moving, share(moving, total));
+  const lines = [["combat", UI.movemap_of_combat], ["dead", UI.movemap_of_dead], ["rested", UI.movemap_of_rested],
+                 ["group", UI.movemap_of_group], ["afk", UI.movemap_of_afk]];
+  for (const [field, text] of lines) {
+    const parts = entries.map(entry => entry.parts[field]).filter(Boolean);
+    if (!parts.length) continue;
+    const value = parts.reduce((sum, part) => sum + part[0], 0);
+    const all = parts.length === entries.length && parts.every(part => part[2]);
+    // a part that not every session knows says since when, not a share of the whole stay
+    row(text, value, all ? share(value, total) : UI.movemap_since.replace("{date}", day(Math.min(...parts.map(part => part[1])))));
+  }
+}
+
 // The share of each way of moving in the time of these characters, whatever way is picked for the map; a click on a way picks it.
-function drawShares(byChars, place) {
+function drawShares(byChars, place, flight = 0) {
   const seconds = {};
   for (const byChar of byChars) {
     for (const [key, ways] of Object.entries(byChar)) {
@@ -161,14 +202,13 @@ function drawShares(byChars, place) {
       for (const [way, value] of Object.entries(ways)) seconds[way] = (seconds[way] || 0) + value;
     }
   }
-  const total = Object.values(seconds).reduce((sum, value) => sum + value, 0);
+  const total = Object.values(seconds).reduce((sum, value) => sum + value, 0) + flight;
   const table = $("shareRows");
   table.textContent = "";
   $("shares").hidden = !total;
   if (!total) return;
   $("shareTitle").textContent = UI.movemap_time + " · " + place;
   $("shareTotal").textContent = duration(total);
-  const percent = value => { const share = value * 100 / total; return share < 0.5 ? "< 1 %" : Math.round(share) + " %"; };
   const row = (text, value, kind, way) => {
     const tr = table.insertRow();
     tr.className = kind + (way && state.w === way ? " on" : "");
@@ -180,7 +220,7 @@ function drawShares(byChars, place) {
       button.addEventListener("click", () => { state.w = state.w === way ? "" : way; $("way").value = state.w; changed(); });
     } else first.textContent = text;
     tr.insertCell().textContent = duration(value);
-    tr.insertCell().textContent = percent(value);
+    tr.insertCell().textContent = share(value, total);
     if (kind === "part") return;                                        // a bar for the main lines only
     const bar = table.insertRow();
     bar.className = "meter";
@@ -190,8 +230,9 @@ function drawShares(byChars, place) {
   };
   const used = DATA.ways.filter(way => seconds[way]).sort((a, b) => seconds[b] - seconds[a]);
   const travel = used.filter(way => TRAVEL.includes(way));
-  if (travel.length) row(UI.movemap_travel, travel.reduce((sum, way) => sum + seconds[way], 0), "group");
+  if (travel.length || flight) row(UI.movemap_travel, travel.reduce((sum, way) => sum + seconds[way], flight), "group");
   for (const way of travel) row(UI["movemap_way_" + way], seconds[way], "part", way);
+  if (flight) row(UI.movemap_flight, flight, "part");                  // only on a continent: a flight belongs to no zone
   for (const way of used.filter(way => !TRAVEL.includes(way))) row(UI["movemap_way_" + way], seconds[way], "own", way);
 }
 
@@ -249,6 +290,7 @@ function drawZone() {
     for (const [way, cells] of Object.entries(ways)) sums[key][way] = cells.reduce((sum, cell) => sum + cell[1], 0);
   }
   drawShares([sums], DATA.name);
+  drawStay();
 }
 
 function drawContinent() {
@@ -308,11 +350,19 @@ function drawContinent() {
     item.appendChild(document.createTextNode(` ${duration(value)}`));
   }
   $("sum").textContent = named.length ? "" : UI.movemap_none;       // the time itself heads the list of shares
-  drawShares(DATA.zones.filter(zone => zone.place && zone.place.map === state.k).map(zone => zone.totals), (DATA.maps[state.k] || {}).name || state.k);
-  // the flight paths are no movement and count in no share
+  let flight = 0, timed = 0;
+  for (const [key, maps] of Object.entries(DATA.flighttime)) {
+    if ((state.c && key !== state.c) || !maps[state.k]) continue;
+    flight += maps[state.k].seconds;
+    timed += maps[state.k].timed;
+  }
+  drawShares(DATA.zones.filter(zone => zone.place && zone.place.map === state.k).map(zone => zone.totals), (DATA.maps[state.k] || {}).name || state.k, flight);
+  $("note").textContent = UI.movemap_click + " " + (flight ? UI.movemap_note_flights : UI.movemap_note);
+  // the lines of the flight paths
   let flights = 0;
   for (const [route, count] of Object.entries(counts)) if (DATA.flights.routes[route] && DATA.flights.routes[route].map === state.k) flights += count;
-  $("flown").textContent = flights ? UI.movemap_flown.replace("{count}", flights) : "";
+  const text = !flight ? UI.movemap_flown : timed < flights ? UI.movemap_flown_part : UI.movemap_flown_all;
+  $("flown").textContent = flights ? text.replace("{count}", flights).replace("{timed}", timed) : "";
 }
 
 function draw() {

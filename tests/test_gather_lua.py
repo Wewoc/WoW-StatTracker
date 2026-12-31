@@ -131,6 +131,95 @@ def test_without_an_afk_flag_the_field_is_missing_never_zero():
     assert record(lua).zones.m1440.time == 100 and record(lua).zones.m1440.afk is None
 
 
+STATES = r'''
+COMBAT, DEAD, RESTING, GROUP = false, false, false, false
+function UnitAffectingCombat() return COMBAT end
+function UnitIsDeadOrGhost() return DEAD end
+function IsResting() return RESTING end
+function IsInGroup() return GROUP end
+'''
+
+
+def flags(entry):
+    return (entry.combat, entry.dead, entry.rested, entry.group)
+
+
+def test_combat_death_rest_and_group_are_counted_per_zone_and_may_overlap():
+    lua = boot(before=MAPS + STATES)
+    wait(lua, 100)
+    move(lua, "COMBAT = true", "PLAYER_REGEN_DISABLED")
+    move(lua, "GROUP = true", "GROUP_ROSTER_UPDATE")
+    wait(lua, 30)
+    move(lua, "COMBAT = false", "PLAYER_REGEN_ENABLED")
+    move(lua, "DEAD = true", "PLAYER_DEAD")
+    wait(lua, 20)
+    move(lua, "", "PLAYER_ALIVE")                                   # the spirit is released: still a ghost
+    wait(lua, 5)
+    move(lua, "DEAD = false", "PLAYER_UNGHOST")
+    move(lua, "MAP = 1442; RESTING = true", "PLAYER_UPDATE_RESTING")
+    move(lua, "")
+    wait(lua, 40)
+    logout(lua)
+    entries = record(lua).zones
+    assert entries.m1440.time == 155 and flags(entries.m1440) == (30, 25, 0, 55)
+    assert entries.m1442.time == 40 and flags(entries.m1442) == (0, 0, 40, 40)
+
+
+def test_the_combat_events_count_even_when_the_flag_answers_late():
+    lua = boot(before=MAPS + STATES)
+    wait(lua, 100)
+    move(lua, "", "PLAYER_REGEN_DISABLED")
+    wait(lua, 30)
+    move(lua, "", "PLAYER_REGEN_ENABLED")
+    wait(lua, 10)
+    logout(lua)
+    assert record(lua).zones.m1440.combat == 30
+
+
+def test_without_the_functions_the_fields_are_missing_never_zero():
+    lua = boot()
+    wait(lua, 100)
+    logout(lua)
+    assert flags(record(lua).zones.m1440) == (None, None, None, None)
+
+
+def test_a_secret_flag_stays_what_it_was():
+    lua = boot(before=MAPS + STATES)
+    lua.execute("function issecretvalue(v) return v == 'secret' end")
+    move(lua, "GROUP = true", "GROUP_ROSTER_UPDATE")
+    wait(lua, 50)
+    move(lua, "GROUP = 'secret'", "GROUP_ROSTER_UPDATE")
+    wait(lua, 50)
+    logout(lua)
+    assert record(lua).zones.m1440.group == 100
+
+
+def test_the_flags_go_on_over_a_reload():
+    lua = boot(before=MAPS + STATES)
+    move(lua, "RESTING = true", "PLAYER_UPDATE_RESTING")
+    wait(lua, 100)
+    reload_ui(lua, FILES)
+    lua.execute("RESTING = true")
+    move(lua, "", "PLAYER_UPDATE_RESTING")
+    wait(lua, 100)
+    logout(lua)
+    assert record(lua).zones.m1440.rested == 200
+
+
+def test_a_zone_that_began_without_the_flags_stays_without_them():
+    lua = boot()
+    wait(lua, 100)
+    lua.execute(STATES)                                             # the addon with the flags comes with the reload
+    reload_ui(lua, FILES)
+    wait(lua, 100)
+    move(lua, "MAP = 1442")
+    wait(lua, 10)
+    logout(lua)
+    entries = record(lua).zones
+    assert entries.m1440.time == 200 and flags(entries.m1440) == (None, None, None, None)
+    assert flags(entries.m1442) == (0, 0, 0, 0)
+
+
 def test_the_counting_goes_on_over_a_reload():
     lua = boot()
     wait(lua, 100)

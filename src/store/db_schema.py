@@ -27,10 +27,11 @@ from store import db_backup
 # 9 = new tables session_flights and flight_routes (how often a session flew which flight path, and its way),
 # 10 = new tables movement, movement_art and movement_layers (where the characters moved on the zone maps, and the pictures of those zones),
 # 11 = new table movement_world (where a zone map lies in the world, for the minimap tiles),
-# 12 = flight_routes gained from_name and to_name (the flight points at the start and the end of a way).
+# 12 = flight_routes gained from_name and to_name (the flight points at the start and the end of a way),
+# 13 = session_zones gained combat_seconds, dead_seconds, rested_seconds and group_seconds; session_flights gained seconds.
 # Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def _migrate_0_to_1(conn):
@@ -348,7 +349,25 @@ def _migrate_11_to_12(conn):
         conn.execute(statement)
 
 
-MIGRATIONS = {12: _migrate_11_to_12, 11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
+# What schema 13 adds: how many seconds of a zone the character was in combat, dead or a ghost, resting and in a group. They overlap each
+# other and the AFK time. And how many seconds the flights of a session on a route took together. NULL = the addon did not say (never 0).
+TABLES_V13 = (
+    "ALTER TABLE session_zones ADD COLUMN combat_seconds REAL",
+    "ALTER TABLE session_zones ADD COLUMN dead_seconds REAL",
+    "ALTER TABLE session_zones ADD COLUMN rested_seconds REAL",
+    "ALTER TABLE session_zones ADD COLUMN group_seconds REAL",
+    "ALTER TABLE session_flights ADD COLUMN seconds REAL",
+)
+
+
+def _migrate_12_to_13(conn):
+    """Schema 13 adds the four times of a zone and the time of the flights of a route. They start empty: the next import of a file of an addon that counts them fills them, also
+    for sessions that are stored already, as far as the file still has them."""
+    for statement in TABLES_V13:
+        conn.execute(statement)
+
+
+MIGRATIONS = {13: _migrate_12_to_13, 12: _migrate_11_to_12, 11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -387,6 +406,7 @@ SCHEMA_SQL += ";\n".join(TABLES_V9) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V10) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V11) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V12) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V13) + ";\n"
 
 
 def schema_version(conn):

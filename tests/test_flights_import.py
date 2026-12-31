@@ -118,7 +118,7 @@ def test_the_flights_the_addon_keeps_of_dropped_sessions_are_not_imported(conn):
 def test_two_rows_of_one_route_in_a_session_are_impossible(conn):
     importer.import_sessions(conn, table(rec(flights={A: 1})))
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO session_flights SELECT session_id, route, 5 FROM session_flights")
+        conn.execute("INSERT INTO session_flights(session_id, route, count) SELECT session_id, route, 5 FROM session_flights")
 
 
 def route_names(conn):
@@ -148,3 +148,27 @@ def test_a_file_without_names_deletes_none_and_a_new_name_replaces_the_old_one(c
 def test_an_unusable_name_is_none_and_the_way_is_stored(conn, bad):
     importer.import_sessions(conn, table(rec(), flightRoutes={A: named(A, **{"from": bad, "to": "End"})}))
     assert route_names(conn) == [(A, None, "End")] and routes(conn) == [(A, 1414, ROUTES[A]["path"])]
+
+
+@pytest.mark.parametrize("times, seconds, parts", [
+    ({"r": 90}, 90, 0), (None, None, 0), ({}, None, 0), ({"r": -1}, None, 1), ({"r": "x"}, None, 1), ("x", None, 1), ({"other": 5}, None, 0)])
+def test_the_time_of_a_route_is_read_and_an_unusable_one_is_unknown(times, seconds, parts):
+    record = {"key": "A-B", "start": 1000, "stop": 1600, "flights": {"r": 2}}
+    if times is not None:
+        record["flightTimes"] = times
+    session, bad = importer.read_session(record)
+    assert (session["flights"], bad) == ([("r", 2, seconds)], parts)
+
+
+def test_a_stored_flight_gets_its_time_from_the_next_import(tmp_path):
+    from store import db_schema
+    record = {"key": "A-B", "start": 1000, "stop": 1600, "flights": {"r": 2}}
+    conn = db_schema.init_db(tmp_path / "wow_stats.db")
+    try:
+        importer.import_sessions(conn, {"version": 1, "sessions": {1: record}})
+        later = dict(record, flightTimes={"r": 90})
+        assert importer.import_sessions(conn, {"version": 1, "sessions": {1: later}}).updated == 1
+        assert conn.execute("SELECT route, count, seconds FROM session_flights").fetchall() == [("r", 2, 90)]
+        assert importer.import_sessions(conn, {"version": 1, "sessions": {1: later}}).unchanged == 1
+    finally:
+        conn.close()

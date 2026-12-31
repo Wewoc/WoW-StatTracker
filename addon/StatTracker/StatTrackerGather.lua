@@ -7,8 +7,12 @@
 --
 -- What ends up there:
 --   record.zones = { [zone] = { time = seconds, afk = seconds of them flagged AFK (missing: the client cannot tell),
+--                                combat, dead, rested, group = seconds of them in combat, dead or a ghost, resting (inn or city) and in a
+--                                group (each missing: the client cannot tell, or the record began without it; they overlap),
 --                                gather = { [kind] = { nodes = n, items = { [itemID] = count } } } (missing: nothing gathered) } }
 --   StatTrackerSessions.zoneNames = { [zone] = name in the language of the client }, itemNames = { [itemID] = name }
+--   record.flightTimes = { [route] = seconds in the air, from the lost control to the landing } (a route is missing when one of its
+--     counted flights has no time: a record begun by an older addon),
 --   record.flights = { [route] = how often } (missing: no complete flight), StatTrackerSessions.flightRoutes = { [route] = { map = continent,
 --     path = "x,y;x,y;..." } }: every way once, its points in 1/10000 of the continent's width and height;
 --     route = "<continent>:<x,y of the start>:<x,y of the end>" of the first flight on it
@@ -18,6 +22,8 @@
 -- Rules:
 --   * the zone only changes when the game names a map of the type Zone: at a border it answers with the continent for a moment, the
 --     character then stays in the zone before; after a loading screen the time is not counted until the zone is known;
+--   * combat, dead, rested and group are flags like AFK: the seconds since the last change go to the flags that were set then; a flag
+--     that cannot be read stays what it was. The totals of dropped sessions (StatTrackerSessions.totals) do not keep these four;
 --   * a self flown mount is no travel: only a flight path is (UnitOnTaxi);
 --   * a flight is only recorded from its start to its landing: one with a /reload, a logout, a loading screen, a missing position or a second
 --     continent is dropped (its time counts as travel all the same); flights with about the same start and the same end are one route, the
@@ -86,6 +92,14 @@ local grounded = false                          -- the character was seen off a 
 local takeoff = nil                             -- { map, point, at }: where the control was lost last
 local bound = nil                               -- { key, start, flights, zones, zone = current or nil, since = epoch, afk = flagged or nil }
 local afkTracked = false
+-- further flags of the character, counted like the AFK time: [field of a zone] = the game function that tells it and its events
+local STATES = {
+    combat = { api = "UnitAffectingCombat", unit = "player", events = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" } },
+    dead = { api = "UnitIsDeadOrGhost", unit = "player", events = { "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" } },
+    rested = { api = "IsResting", events = { "PLAYER_UPDATE_RESTING" } },
+    group = { api = "IsInGroup", events = { "GROUP_ROSTER_UPDATE" } },
+}
+local tracked = {}                              -- [field] = true: the client has the function and one of its events
 
 local function Have(fn) return type(fn) == "function" end
 local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
@@ -311,6 +325,9 @@ local function Copy(zones)                      -- the counters of a record, wit
     for zone, entry in pairs(zones) do
         if type(zone) == "string" and type(entry) == "table" and Finite(entry.time) then
             out[zone] = { time = entry.time, afk = Finite(entry.afk) and entry.afk or nil, gather = CopyGather(entry.gather) }
+            for field in pairs(STATES) do
+                if Finite(entry[field]) then out[zone][field] = entry[field] end
+            end
         end
     end
     return out
@@ -330,6 +347,7 @@ local function Entry(zone)                      -- the counters of a zone of the
     if not entry then
         entry = { time = 0 }
         if afkTracked then entry.afk = 0 end
+        for field in pairs(tracked) do entry[field] = 0 end
         bound.zones[zone] = entry
     end
     return entry
@@ -343,8 +361,19 @@ local function Flush()                          -- the seconds since the last fl
         local entry = Entry(bound.zone)
         entry.time = entry.time + seconds
         if bound.afk and entry.afk then entry.afk = entry.afk + seconds end
+        for field in pairs(tracked) do
+            if bound.states[field] and entry[field] then entry[field] = entry[field] + seconds end
+        end
     end
     bound.since = now
+end
+
+local function ReadStates(b)                    -- what the game says now; only after a Flush, or for a session that was just bound
+    for field in pairs(tracked) do
+        local state = STATES[field]
+        local value = Read(_G[state.api], state.unit)
+        if value ~= nil then b.states[field] = value and true or false end
+    end
 end
 
 local function Bind()                           -- the counters of the session of the logged-in character, or nil
@@ -357,7 +386,8 @@ local function Bind()                           -- the counters of the session o
     if bound and bound.key == s.key and bound.start == s.start then return bound end
     local record = Have(sessions.Record) and sessions.Record(s.key, s.start) or nil
     bound = { key = s.key, start = s.start, zones = Copy(record and record.zones), since = time(),
-        flights = CopyFlights(record and record.flights) }
+        flights = CopyFlights(record and record.flights), flightTimes = CopyFlights(record and record.flightTimes), states = {} }
+    ReadStates(bound)
     bound.afk = afkTracked and Read(UnitIsAFK, "player") and true or nil
     return bound
 end
@@ -402,7 +432,15 @@ local function Landed(b, done)                  -- a complete flight: its way is
     local path = {}
     for i, point in ipairs(points) do path[i] = string.format("%d,%d", point[1], point[2]) end
     routes[id] = { map = done.map, path = table.concat(path, ";") }
-    b.flights[id] = (b.flights[id] or 0) + 1
+    local before = b.flights[id] or 0
+    b.flights[id] = before + 1
+    -- a time only when it covers every counted flight of the route, never a part of them
+    local seconds = math.max(0, time() - done.started)
+    if before == 0 then
+        b.flightTimes[id] = seconds
+    elseif b.flightTimes[id] then
+        b.flightTimes[id] = b.flightTimes[id] + seconds
+    end
 end
 
 local function Fly(step)                        -- looks at the flight; step: it is time for a point
@@ -418,7 +456,7 @@ local function Fly(step)                        -- looks at the flight; step: it
         elseif grounded then                    -- one try per flight: what is not seen from its start is not recorded
             grounded = false
             if takeoff and time() - takeoff.at <= TAKEOFF_WAIT then
-                flight = { map = takeoff.map, points = { takeoff.point }, session = b }
+                flight = { map = takeoff.map, points = { takeoff.point }, session = b, started = takeoff.at }
             end
             takeoff = nil
         end
@@ -461,16 +499,17 @@ local function OnControlLost()                  -- a flight may begin: this is w
     if point then takeoff = { map = map, point = point, at = time() } end
 end
 
--- The flights of this session { [route] = how often } and the ways of these routes flown since the start of the addon { [route] = { map, path } }
--- (copies), or nil. Reads nothing from the game; a flight that is not over is not in it.
+-- The flights of this session { [route] = how often }, the ways of these routes flown since the start of the addon { [route] = { map, path } }
+-- and the seconds of the routes { [route] = seconds } (copies), or nil. Reads nothing from the game; a flight that is not over is not in it.
 function Gather.Flights(key, start)
     if not bound or bound.key ~= key or bound.start ~= start or not next(bound.flights) then return nil end
-    local flights, ways = {}, {}
+    local flights, ways, times = {}, {}, {}
     for id, count in pairs(bound.flights) do
         flights[id] = count
+        times[id] = bound.flightTimes[id]
         if routes[id] then ways[id] = { map = routes[id].map, path = routes[id].path } end
     end
-    return flights, ways
+    return flights, ways, times
 end
 
 local function Update()
@@ -478,6 +517,7 @@ local function Update()
     if not b then return end
     local zone, name = Where()
     Flush()
+    ReadStates(b)
     Watch()
     if not zone then return end                 -- not known: stay where the character was
     b.zone = zone
@@ -507,6 +547,16 @@ local function OnFlags(unit)
     if not b then return end
     Flush()
     b.afk = Read(UnitIsAFK, "player") and true or nil
+end
+
+local function OnState(event)
+    local b = Bind()
+    if not b then return end
+    Flush()
+    ReadStates(b)
+    -- the two events of the combat say it themselves
+    if tracked.combat and event == "PLAYER_REGEN_DISABLED" then b.states.combat = true end
+    if tracked.combat and event == "PLAYER_REGEN_ENABLED" then b.states.combat = false end
 end
 
 -- ---------------------------------------------------------------------------------------------------- gathering
@@ -669,9 +719,19 @@ if Have(CreateFrame) then
     for _, event in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED" }) do
         Register(event)
     end
+    local stateEvents = {}
+    for field, state in pairs(STATES) do
+        if Have(_G[state.api]) then
+            for _, event in ipairs(state.events) do
+                if Register(event) then stateEvents[event], tracked[field] = true, true end
+            end
+        end
+    end
     frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         if event == "PLAYER_ENTERING_WORLD" then
             pcall(OnLoadingScreen)
+        elseif stateEvents[event] then
+            pcall(OnState, event)
         elseif event == "PLAYER_FLAGS_CHANGED" then
             pcall(OnFlags, arg1)
         elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
