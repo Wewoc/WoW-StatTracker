@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- New: a **Chat** tab (off by default) answers questions about your stored statistics with a model running on your computer (Ollama or Magnitude, installed by you).
+- New: other AI programs can ask for the statistics through **MCP** (off by default): read-only, without a network port. If such a program uses a cloud model, the data it asks for goes to its provider.
+- New: the README is now a short overview; the details are in the user manual under `docs/usermanual`.
+- Note: small models often get the year of a date wrong; write the year with every date.
+- Note: characters that the Characters tab keeps off the page are not shown to a model or an AI program either.
+- Note: quit a connected AI program before you update StatTracker.
+
 ## 0.5.4
 
 - Fixed: an update that failed because a program file was held open by another program could delete parts of the installation. It now stays complete. Your data folder was never affected.
