@@ -68,21 +68,32 @@ if (Test-Path -LiteralPath $lockPath) {
 }
 $PID | Out-File -LiteralPath $lockPath -Encoding ascii
 
+function Move-Whole($From, $To) {
+    # A pure rename: all or nothing. Move-Item falls back to moving a folder file by file
+    # when one of them is held open, and leaves it split between both places.
+    if (Test-Path -LiteralPath $From -PathType Container) { [System.IO.Directory]::Move($From, $To) }
+    else { [System.IO.File]::Move($From, $To) }
+}
+
 $restored = $false
+$installStarted = $false
 function Restore-Backup {
     # Remove the (new) items, move the backed-up (old) ones back. An item whose new version
     # cannot be removed (a file held open by another program) is left alone: moving the old
     # folder onto it would bury the old one inside the new one.
+    # Until the first new item is moved in, an item without a backup is still the old one
+    # and must not be touched.
     $script:restored = $true
     $notRestored = @()
     foreach ($name in $itemList) {
         $target = Join-Path $ExeDir $name
+        $saved = Join-Path $backupDir $name
+        if (-not $installStarted -and -not (Test-Path -LiteralPath $saved)) { continue }
         if (Test-Path -LiteralPath $target) {
             Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
         }
         if (Test-Path -LiteralPath $target) { $notRestored += $name; continue }
-        $saved = Join-Path $backupDir $name
-        if (Test-Path -LiteralPath $saved) { Move-Item -LiteralPath $saved -Destination $target -Force }
+        if (Test-Path -LiteralPath $saved) { Move-Whole $saved $target }
     }
     if ($notRestored.Count -gt 0) {
         throw "Rollback incomplete - could not replace: $($notRestored -join ', '). The previous version is in $backupDir."
@@ -120,10 +131,11 @@ try {
     $swapStarted = $true
     foreach ($name in $itemList) {
         $live = Join-Path $ExeDir $name
-        if (Test-Path -LiteralPath $live) { Move-Item -LiteralPath $live -Destination (Join-Path $backupDir $name) -Force }
+        if (Test-Path -LiteralPath $live) { Move-Whole $live (Join-Path $backupDir $name) }
     }
+    $installStarted = $true
     foreach ($name in $itemList) {
-        Move-Item -LiteralPath (Join-Path $PayloadDir $name) -Destination (Join-Path $ExeDir $name) -Force
+        Move-Whole (Join-Path $PayloadDir $name) (Join-Path $ExeDir $name)
     }
     if ($PendingRoot -and (Test-Path -LiteralPath $PendingRoot)) {
         Remove-Item -LiteralPath $PendingRoot -Recurse -Force -ErrorAction SilentlyContinue

@@ -90,6 +90,31 @@ def test_incomplete_payload_changes_nothing(instance_dirs):
 
 
 @pytestmark_ps
+@pytest.mark.parametrize("held", ["_internal/file.txt", "addon/file.txt", "LICENSE"])
+def test_a_file_held_open_during_the_backup_leaves_the_installation_complete(instance_dirs, held):
+    """The backup stops at the held item. The rollback must not remove what was never backed up, and the
+    held folder must not end up split between the installation and _update_backup."""
+    exe_dir, payload = instance_dirs
+    for folder in ("_internal", "addon", "info"):
+        for name in ("a_first.txt", "z_last.txt"):     # one file before and one after the held one
+            (exe_dir / folder / name).write_text("old", encoding="utf-8")
+
+    def program_files():
+        return {p.relative_to(exe_dir).as_posix(): p.read_text(encoding="utf-8")
+                for item in ITEMS for p in [exe_dir / item, *(exe_dir / item).rglob("*")] if p.is_file()}
+
+    before = program_files()
+    with open(exe_dir / held, "rb"):
+        res = run_helper(exe_dir, payload, ITEMS)
+    text = res.stdout + res.stderr
+    assert res.returncode != 0
+    assert program_files() == before, text
+    assert "Previous version restored" in text and "ROLLBACK FAILED" not in text
+    assert (exe_dir / "data" / "wow_stats.db").read_text(encoding="utf-8") == "history"
+    assert not (exe_dir / "_update_helper.lock").exists()
+
+
+@pytestmark_ps
 def test_wait_pids_that_are_already_gone_do_not_block(instance_dirs):
     exe_dir, payload = instance_dirs
     res = run_helper(exe_dir, payload, ITEMS, extra=["-WaitPids", "999999"])
