@@ -21,7 +21,7 @@ LANGS = ("en", "de")
 SITE = "https://wewoc.github.io/WoW-StatTracker/"
 ADDRESS = {"en": SITE, "de": SITE + "de/"}
 REPO = "https://github.com/Wewoc/WoW-StatTracker"
-RELEASED_VERSION = "0.6.0"      # the newest release with a download; app_info.APP_VERSION may be ahead of it
+RELEASED_VERSION = "0.7.1"      # the newest release with a download; app_info.APP_VERSION may be ahead of it
 CURSEFORGE = "https://www.curseforge.com/wow/addons/stattracker"
 
 TITLE = ("StatTracker - WoW addon and tool to track and compare your characters",
@@ -128,8 +128,10 @@ ON_PC = (
       "before.",
       "Eine Seite je Charakter: Statistiken, Itemlevel und Kontostand im Verlauf und die Ausrüstung jedes Scans, verglichen mit dem davor.")),
     (("Top 5, groups and Excel", "Top 5, Gruppen und Excel"),
-     ("Five tiles of your choice, groups by class, race, faction or realm, the played time by class as a heatmap, and an Excel export.",
-      "Fünf Kacheln deiner Wahl, Gruppen nach Klasse, Rasse, Fraktion oder Realm, die Spielzeit nach Klasse als Heatmap und ein Excel-Export.")),
+     ("Five tiles of your choice, your own goals with an estimate of when you reach them, groups by class, race, faction or realm, "
+      "the played time by class as a heatmap, and an Excel export.",
+      "Fünf Kacheln deiner Wahl, eigene Ziele mit einer Schätzung, wann du sie erreichst, Gruppen nach Klasse, Rasse, Fraktion oder "
+      "Realm, die Spielzeit nach Klasse als Heatmap und ein Excel-Export.")),
     (("Ask your statistics", "Frag deine Statistiken"),
      ("Optional <em>Chat</em> tab: ask in your own words, and a model running on your computer (Ollama or Magnitude) answers. Known "
       "problem: small models often get the year wrong, so write it with every date. Or connect your own AI program through MCP, "

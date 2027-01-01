@@ -6,7 +6,9 @@ The lines of a chapter become the changelog of an addon release.
 ## 0.6.6
 
 - New: a padlock beside the close button of the live window locks and releases its position
-- New: each play session records the gold in the warband bank (Retail), so that a later StatTracker can count it
+- New: each play session records the gold in the warband bank (Retail) and how far you are in your level (StatTracker 0.7.1 uses both for goals)
+- New: for every spot of the movement recording it also records how long you stayed there, combat, deaths, experience and gold received (StatTracker 0.7.0 and later show them); `/statmoves` switches and resets this too
+- Changed: gold received while a vendor, the mail, the auction house, a trade or a bank is open no longer counts for a zone; the totals of a session are unchanged
 
 ## 0.6.5
 

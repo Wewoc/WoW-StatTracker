@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+- New: **personal goals**: on the new Goals tab set a target for one character, a faction or all characters (a statistic, played time, level or gold); below the Top 5 the page shows how far you are and, from the last days, when you may reach it.
+- New: the gold in the **warband bank** (Retail) is read and counts for a gold goal of all characters.
+- Note: level goals in WoW Forever are calculated in experience; Retail goals count levels.
+- Note: the warband bank and the progress in a level need addon 0.6.6. An estimate needs at least one day of history.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
+
 ## 0.7.0
 
 - New: the **Zones** block has the views **Leveling** (experience and level percent per hour, level range, quests) and **Yield** (gold and kills per hour, deaths).
