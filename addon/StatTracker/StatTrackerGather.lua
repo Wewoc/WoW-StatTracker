@@ -9,7 +9,12 @@
 --   record.zones = { [zone] = { time = seconds, afk = seconds of them flagged AFK (missing: the client cannot tell),
 --                                combat, dead, rested, group = seconds of them in combat, dead or a ghost, resting (inn or city) and in a
 --                                group (each missing: the client cannot tell, or the record began without it; they overlap),
---                                gather = { [kind] = { nodes = n, items = { [itemID] = count } } } (missing: nothing gathered) } }
+--                                gather = { [kind] = { nodes = n, items = { [itemID] = count } } } (missing: nothing gathered),
+--                                deaths, quests = how often the character died / turned in a quest there,
+--                                xp, levels, gained, spent, kills, blows = what was won there, told by StatTrackerLive.lua (Gather.Add):
+--                                experience, levels (0.25 = a quarter), copper received and paid out, creatures killed, killing blows
+--                                levelMin, levelMax = the level of the character while it was there
+--                                (each missing: not counted, or the record began without it; never a made-up 0) } }
 --   StatTrackerSessions.zoneNames = { [zone] = name in the language of the client }, itemNames = { [itemID] = name }
 --   record.flightTimes = { [route] = seconds in the air, from the lost control to the landing } (a route is missing when one of its
 --     counted flights has no time: a record begun by an older addon),
@@ -100,6 +105,11 @@ local STATES = {
     group = { api = "IsInGroup", events = { "GROUP_ROSTER_UPDATE" } },
 }
 local tracked = {}                              -- [field] = true: the client has the function and one of its events
+
+local COUNTS = { "xp", "levels", "gained", "spent", "deaths", "quests", "kills", "blows" }      -- what is counted per zone besides the time
+local isCount = {}
+for _, field in ipairs(COUNTS) do isCount[field] = true end
+local counting = {}                             -- [field] = true: this client counts it, every new zone starts it with 0
 
 local function Have(fn) return type(fn) == "function" end
 local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
@@ -328,6 +338,10 @@ local function Copy(zones)                      -- the counters of a record, wit
             for field in pairs(STATES) do
                 if Finite(entry[field]) then out[zone][field] = entry[field] end
             end
+            for _, field in ipairs(COUNTS) do
+                if Finite(entry[field]) then out[zone][field] = entry[field] end
+            end
+            if Finite(entry.levelMin) and Finite(entry.levelMax) then out[zone].levelMin, out[zone].levelMax = entry.levelMin, entry.levelMax end
         end
     end
     return out
@@ -348,9 +362,16 @@ local function Entry(zone)                      -- the counters of a zone of the
         entry = { time = 0 }
         if afkTracked then entry.afk = 0 end
         for field in pairs(tracked) do entry[field] = 0 end
+        for field in pairs(counting) do entry[field] = 0 end
         bound.zones[zone] = entry
     end
     return entry
+end
+
+local function MarkLevel(entry, level)          -- the level of the character while it is in this zone
+    if not Finite(level) then return end
+    entry.levelMin = Finite(entry.levelMin) and math.min(entry.levelMin, level) or level
+    entry.levelMax = Finite(entry.levelMax) and math.max(entry.levelMax, level) or level
 end
 
 local function Flush()                          -- the seconds since the last flush go to the current zone
@@ -364,6 +385,7 @@ local function Flush()                          -- the seconds since the last fl
         for field in pairs(tracked) do
             if bound.states[field] and entry[field] then entry[field] = entry[field] + seconds end
         end
+        if seconds > 0 then MarkLevel(entry, bound.level) end
     end
     bound.since = now
 end
@@ -374,6 +396,12 @@ local function ReadStates(b)                    -- what the game says now; only 
         local value = Read(_G[state.api], state.unit)
         if value ~= nil then b.states[field] = value and true or false end
     end
+end
+
+local function ReadLevel(b, told)               -- the level an event told, else the one of the game; kept as it was when neither is usable
+    local level = told
+    if not (Readable(level) and Finite(level) and level > 0) then level = Read(UnitLevel, "player") end
+    if Finite(level) and level > 0 then b.level = level end
 end
 
 local function Bind()                           -- the counters of the session of the logged-in character, or nil
@@ -388,6 +416,7 @@ local function Bind()                           -- the counters of the session o
     bound = { key = s.key, start = s.start, zones = Copy(record and record.zones), since = time(),
         flights = CopyFlights(record and record.flights), flightTimes = CopyFlights(record and record.flightTimes), states = {} }
     ReadStates(bound)
+    ReadLevel(bound)
     bound.afk = afkTracked and Read(UnitIsAFK, "player") and true or nil
     return bound
 end
@@ -536,6 +565,7 @@ local function OnLoadingScreen()                -- what came before counts to th
     local b = Bind()
     if not b then return end
     Flush()
+    ReadLevel(b)
     b.zone = nil
     flight, grounded, takeoff = nil, false, nil
     Soon()
@@ -547,6 +577,25 @@ local function OnFlags(unit)
     if not b then return end
     Flush()
     b.afk = Read(UnitIsAFK, "player") and true or nil
+end
+
+local function OnLevelUp(level)                 -- the time so far counts to the old level
+    local b = Bind()
+    if not b then return end
+    Flush()
+    ReadLevel(b, level)
+end
+
+-- Something that was won in the current zone (see COUNTS). An amount of 0 says that the client counts it; without a zone (a loading
+-- screen) the amount belongs to no zone.
+function Gather.Add(field, amount)
+    if not isCount[field] or not Finite(amount) or amount < 0 then return end
+    counting[field] = true
+    local b = Bind()
+    if not b or not b.zone then return end
+    local entry = Entry(b.zone)
+    entry[field] = (Finite(entry[field]) and entry[field] or 0) + amount
+    MarkLevel(entry, b.level)
 end
 
 local function OnState(event)
@@ -727,8 +776,16 @@ if Have(CreateFrame) then
             end
         end
     end
+    Register("PLAYER_LEVEL_UP")
+    if Register("PLAYER_DEAD") then counting.deaths = true end
+    if Register("QUEST_TURNED_IN") then counting.quests = true end
     frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
-        if event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_DEAD" then pcall(Gather.Add, "deaths", 1) end      -- also a flag event of "dead": no elseif
+        if event == "PLAYER_LEVEL_UP" then
+            pcall(OnLevelUp, arg1)
+        elseif event == "QUEST_TURNED_IN" then
+            pcall(Gather.Add, "quests", 1)
+        elseif event == "PLAYER_ENTERING_WORLD" then
             pcall(OnLoadingScreen)
         elseif stateEvents[event] then
             pcall(OnState, event)
@@ -742,7 +799,7 @@ if Have(CreateFrame) then
             pcall(OnTaken, arg1)
         elseif event == "LOOT_CLOSED" then
             window = nil
-        else
+        elseif event ~= "PLAYER_DEAD" then
             if event == "PLAYER_CONTROL_LOST" then pcall(OnControlLost) end
             pcall(Soon)
         end

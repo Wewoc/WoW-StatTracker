@@ -33,6 +33,9 @@
 --                                                          for a session that was not counted (never 0); `stop` is the money of the last
 --                                                          observation (an event or a reading), `sampled` is the time of the last reading
 --   stats = { [107] = { start, stop }, [1487] = ..., [60] = ..., [98] = ..., [328] = ... }   the five live statistics, absolute values
+--   xp = { gained, levels, startLevel, stopLevel }          experience and levels (1.25 = one level and a quarter) won in the session,
+--                                                          counted by StatTrackerLive.lua; `gained` is missing when levels were skipped;
+--                                                          the whole field is missing when nothing was counted (e.g. at the maximum level)
 --   zones = { [zone] = { time, afk, gather, combat, dead, rested, group } }   where the time went and what was gathered there, counted by
 --                                                            StatTrackerGather.lua (its header says what a zone and the fields are);
 --                                                            the names are in StatTrackerSessions.zoneNames and itemNames
@@ -51,7 +54,7 @@
 --   * the session is the one of StatTrackerUI.session (key and start): a login starts it, a /reload goes on with it, so the record of an
 --     open session is replaced at every reading and at the logout (same key and start);
 --   * a new record is only written for a session of at least MIN_SECONDS, or earlier when gold changed in it (a short login only to
---     collect the mail) or something was gathered; a record that exists is always updated;
+--     collect the mail), experience was won or something was gathered; a record that exists is always updated;
 --   * a value that a reading does not give stays what the record already had; a start value stays the first one that was known;
 --   * the record is built completely first and put into the list last;
 --   * start values are taken from the session as they are before the live file may fill missing ones (first 90 seconds);
@@ -136,7 +139,21 @@ local function AddGather(total, gather)          -- { [kind] = { nodes, items = 
     end
 end
 
-local function AddZones(into, zones)             -- adds { [zone] = { time, afk, gather } }; afk stays only when every part knows it
+local ZONE_COUNTS = { "xp", "levels", "gained", "spent", "deaths", "quests", "kills", "blows" }      -- see StatTrackerGather.lua
+
+-- What was won in a zone: the sums of what the parts know; `counted` is the time of the parts that counted anything (what a rate per
+-- hour has to be divided by, older sessions have none of this). Nothing known, nothing added.
+local function AddCounts(total, entry)
+    local any = false
+    for _, field in ipairs(ZONE_COUNTS) do
+        if Finite(entry[field]) then total[field], any = Sum(total[field], entry[field]), true end
+    end
+    if any then total.counted = Sum(total.counted, Finite(entry.counted) and entry.counted or entry.time) end
+    if Finite(entry.levelMin) then total.levelMin = Finite(total.levelMin) and math.min(total.levelMin, entry.levelMin) or entry.levelMin end
+    if Finite(entry.levelMax) then total.levelMax = Finite(total.levelMax) and math.max(total.levelMax, entry.levelMax) or entry.levelMax end
+end
+
+local function AddZones(into, zones)             -- adds { [zone] = { time, afk, gather, counts } }; afk stays only when every part knows it
     for zone, entry in pairs(zones) do
         if type(zone) == "string" and type(entry) == "table" and Finite(entry.time) then
             local total = into[zone]
@@ -144,6 +161,7 @@ local function AddZones(into, zones)             -- adds { [zone] = { time, afk,
             total.time = Sum(total.time, entry.time)
             total.afk = (Finite(total.afk) and Finite(entry.afk)) and total.afk + entry.afk or nil
             AddGather(total, entry.gather)
+            AddCounts(total, entry)
         end
     end
 end
@@ -414,6 +432,13 @@ local function TakeSample(s, values)            -- what a reading of ns.Live.Val
     return sample
 end
 
+local function Experience(x)                    -- the field xp of a record from StatTrackerUI.session.xp (only read), or nil
+    if type(x) ~= "table" or not (Finite(x.levels) and Finite(x.startLevel) and Finite(x.level)) then return nil end
+    local out = { levels = x.levels, startLevel = x.startLevel, stopLevel = x.level }
+    if not x.lost and Finite(x.gained) then out.gained = x.gained end
+    return out
+end
+
 -- Builds the record of the session and puts it into the list: start values from the record (the first known ones) or the session, stop
 -- values from the newest reading or what the record already has. Reads nothing from the game. true when a record was written.
 local function Store(b, s, startStats, startMoney)
@@ -422,7 +447,9 @@ local function Store(b, s, startStats, startMoney)
     local old, index = Find(s.key, s.start)
     local flows = Finite(s.gained) and Finite(s.spent) and s.gained + s.spent > 0       -- gold changed in this session
     local zones, zoneNames, itemNames = Zones(s, old or {})
-    if not old and stop - s.start < MIN_SECONDS and not flows and not Gathered(zones) then return false end
+    local xp = Experience(s.xp)
+    local won = xp ~= nil and xp.levels > 0                                            -- experience was won in this session
+    if not old and stop - s.start < MIN_SECONDS and not flows and not won and not Gathered(zones) then return false end
     if old then startStats, startMoney = {}, nil end        -- a record that exists keeps its start values: what the live file fills in later is not a start
     local sample = (latest and latest.key == s.key and latest.start == s.start) and latest or nil
     local was = old or {}
@@ -458,6 +485,7 @@ local function Store(b, s, startStats, startMoney)
         if pair then stats[id] = pair end
     end
     record.stats = stats
+    record.xp = xp or (type(was.xp) == "table" and was.xp or nil)
     record.zones = zones
     local flights, ways, times = Flights(s, was)
     record.flights = flights

@@ -6,7 +6,7 @@
 -- of the scan stays as it is). StatTracker.lua is the scan and is not touched by this file.
 --   /statlive        shows or hides the window (StatTrackerWindow.lua); without one it writes the text to the chat
 --   /statlive lock   keeps the window from being dragged (the width still changes at its corner); /statlive unlock releases it
---   /statlive text   writes the values in the chat (statistics, session gold, played time, rates per hour)
+--   /statlive text   writes the values in the chat (statistics, session gold, played time, rates per hour, experience)
 --   /statlive watch  switches a mode on or off that reads every few seconds and writes every change into the chat
 --
 -- StatTrackerUI (account-wide, in the same file as StatTrackerDB):
@@ -20,14 +20,24 @@
 --                played = { total, epoch },           the last answer about the played time: seconds, and time() of the answer
 --                moneyLast = copper at the last observation,
 --                gained, spent = copper received / paid out since the start (both >= 0, missing until the first observation),
---                                gross per observation, see Observe: gained - spent = moneyLast - money }
+--                                gross per observation, see Observe: gained - spent = moneyLast - money,
+--                xp = { level, cur, max,              experience of the last accepted observation (see ObserveXP) ...
+--                       gained, levels, startLevel,   ... raw experience and levels gained since the first one (1.25 = one level and a quarter)
+--                       lost, oddSince },             lost: more than one level at once, the raw sum is not known any more
+--                seen = { [107] = number, [1487] = number } }  creatures killed and killing blows at the last reading
+-- Experience, level parts, money received and paid out, kills and killing blows are also told to StatTrackerGather.lua (Gather.Add), which
+-- counts them to the zone the character is in at that moment. Experience and money come with their events; the two statistics follow the
+-- game's own numbers, seconds later and at the latest with the next reading, so right after a zone change they may count to the new zone.
 --
 -- Rules (measured on Retail and on WoW Forever):
 --   * statistics are read by id only and never enumerated (walking the categories costs seconds on Retail);
 --   * a value that is missing or "--" is UNKNOWN, never 0;
---   * the only thing read without the window is GetMoney at a money event (CountMoney: one API call, no scan, no statistic): the gross
---     gold of the session must not depend on the window being open;
+--   * read without the window: GetMoney at a money event (CountMoney) and the experience of the player at an experience or level event
+--     (CountXP); no scan, no statistic: gross gold and experience of the session must not depend on the window being open;
 --   * only finite numbers are saved (the program reads this file and stops on anything else, e.g. inf or nan);
+--   * behind a loading screen (PLAYER_LEAVING_WORLD to PLAYER_ENTERING_WORLD) nothing is read: the character is taken apart and the game
+--     answers zeros (seen: the whole money was booked as spent and as received again). Money that drops to 0 counts only when it is still 0
+--     XP_ODD_SECONDS later or when another amount than before follows; a kill statistic never goes down;
 --   * every API is checked before it is used, a missing one only switches off its part.
 
 local ADDON, ns = ...
@@ -43,6 +53,7 @@ local TICK_SECONDS = 5                     -- while the data is shown: one read 
 local EVENT_DELAY = 2                      -- ... and one 2 seconds after a kill, a turned-in quest or a change of money
 local RATE_MIN_AGE = 120                   -- rates per hour are shown after two minutes of session
 local PLAYED_DELAY = 8                     -- seconds after a login until the played time is asked for (once, if nothing answered before)
+local XP_ODD_SECONDS = 5                   -- level and experience that do not fit together for this long are taken as the new base
 
 -- The statistics shown (the ids exist on Retail and on WoW Forever): creatures killed, killing blows, deaths, quests
 -- completed, gold received in total. The last one comes as a coin text, the others as plain numbers.
@@ -56,6 +67,11 @@ local function Say(msg) print(PREFIX .. msg) end
 local function Have(fn) return type(fn) == "function" end
 local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
 local function Now() return time() end
+
+local function Tell(field, amount)           -- to the zone counters (loaded after this file); they never cost anything else
+    local gather = ns.Gather
+    if type(gather) == "table" and Have(gather.Add) then pcall(gather.Add, field, amount) end
+end
 
 local function After(delay, fn)             -- true when the timer was set
     if type(C_Timer) == "table" and Have(C_Timer.After) then
@@ -99,7 +115,7 @@ function Live.ParseNumber(text)
 end
 
 local function ReadStat(id)                  -- the text of the statistic, or nil (API missing, error, no value)
-    if not Have(GetStatistic) then return nil end
+    if Live.away or not Have(GetStatistic) then return nil end
     local ok, value = pcall(GetStatistic, id)
     if not ok or value == nil then return nil end
     value = tostring(value)
@@ -126,11 +142,24 @@ local function StatName(id)                  -- the name the game gives the stat
     return names[id]
 end
 
+local zeroSince = nil                        -- money that was there is told as 0 since this time
 local function ReadMoney()
-    if not Have(GetMoney) then return nil end
+    if Live.away or not Have(GetMoney) then return nil end
     local ok, value = pcall(GetMoney)
-    if ok and Finite(value) then return value end
-    return nil
+    if not (ok and Finite(value)) then return nil end
+    local s = type(StatTrackerUI) == "table" and StatTrackerUI.session or nil
+    local last = type(s) == "table" and (Finite(s.moneyLast) and s.moneyLast or s.money) or nil
+    if value == 0 and Finite(last) and last > 0 then
+        zeroSince = zeroSince or Now()
+        if Now() - zeroSince < XP_ODD_SECONDS then return nil end
+    else
+        if zeroSince and Finite(last) and last > 0 and value ~= last then    -- not the old amount again: all of it was paid out, then this came
+            s.spent, s.gained, s.moneyLast = (Finite(s.spent) and s.spent or 0) + last, Finite(s.gained) and s.gained or 0, 0
+            Tell("spent", last)
+        end
+        zeroSince = nil
+    end
+    return value
 end
 
 local function CharKey()                     -- the same key the scan uses
@@ -174,6 +203,85 @@ local function InitSaved()
     if type(ui.settings) ~= "table" then ui.settings = {} end
 end
 
+-- ---------------------------------------------------------------------------------------------------- experience
+
+local function Secret(x) return type(issecretvalue) == "function" and issecretvalue(x) end
+
+local function ReadXP()                      -- level, experience in the level, experience the level needs; nil when one is not known
+    if Live.away or not (Have(UnitLevel) and Have(UnitXP) and Have(UnitXPMax)) then return nil end
+    local function read(fn)
+        local ok, value = pcall(fn, "player")
+        if ok and not Secret(value) and Finite(value) and value >= 0 then return value end
+        return nil
+    end
+    local level, cur, max = read(UnitLevel), read(UnitXP), read(UnitXPMax)
+    if not level or level <= 0 or not cur or not max then return nil end
+    return level, cur, max
+end
+
+local function AtMaxLevel(level)
+    if Have(IsPlayerAtEffectiveMaxLevel) then
+        local ok, at = pcall(IsPlayerAtEffectiveMaxLevel)
+        if ok then return at and true or false end
+    end
+    if Have(GetMaxPlayerLevel) then
+        local ok, top = pcall(GetMaxPlayerLevel)
+        if ok and Finite(top) and top > 0 then return level >= top end
+    end
+    return false
+end
+
+local function XPDisabled()
+    if not Have(IsXPUserDisabled) then return false end
+    local ok, off = pcall(IsXPUserDisabled)
+    return ok and off and true or false
+end
+
+-- Experience of the session. Every observation compares level and experience with the last accepted one. A level-up counts the rest of the
+-- old level and the start of the new one; levels skipped in between count as whole levels, their raw experience is not known (lost). Level and
+-- experience may be told at different moments: numbers that do not fit together are not counted and the base stays, the next observation
+-- resolves it. Never divides by 0, only finite numbers are saved.
+local function ObserveXP(s)
+    if Live.frozen or type(s) ~= "table" or XPDisabled() then return end
+    local level, cur, max = ReadXP()
+    if not level then return end
+    local b = s.xp
+    if type(b) ~= "table" or not (Finite(b.level) and Finite(b.cur) and Finite(b.max) and b.max > 0
+                                  and Finite(b.gained) and Finite(b.levels)) then
+        -- the base is the start of the session: like the money it is only taken while the session is young
+        if not Finite(s.start) or Now() - s.start > BASELINE_WINDOW or max <= 0 or cur >= max or AtMaxLevel(level) then return end
+        s.xp = { level = level, cur = cur, max = max, gained = 0, levels = 0, startLevel = level }
+        Tell("xp", 0)
+        Tell("levels", 0)
+        return
+    end
+    local top = AtMaxLevel(level)
+    if max <= 0 and not top then return end                                          -- no level needs 0 experience: not a reading
+    local function rebase() b.level, b.cur, b.max, b.oddSince = level, cur, max, nil end
+    local function odd()
+        if not Finite(b.oddSince) then b.oddSince = Now()
+        elseif Now() - b.oddSince >= XP_ODD_SECONDS then rebase() end
+    end
+    if level == b.level then
+        if max ~= b.max or cur < b.cur then return odd() end
+        b.gained = b.gained + (cur - b.cur)
+        b.levels = b.levels + (cur - b.cur) / b.max
+        Tell("xp", cur - b.cur)
+        Tell("levels", (cur - b.cur) / b.max)
+    elseif level > b.level then
+        if cur == b.cur and max == b.max and not top then return odd() end           -- the new level with the old numbers
+        if not top and (max <= 0 or cur >= max) then return odd() end
+        local rest = math.max(0, b.max - b.cur)
+        local part = top and 0 or cur
+        local levels = rest / b.max + (level - b.level - 1) + (top and 0 or cur / max)
+        b.gained = b.gained + rest + part
+        b.levels = b.levels + levels
+        if level > b.level + 1 then b.lost = true else Tell("xp", rest + part) end    -- skipped levels: the raw number is not known
+        Tell("levels", levels)
+    end
+    rebase()                                                                         -- also a lower level: nothing counted
+end
+
 -- Missing start values are filled while the session is young: the statistics of a new login are not all there at the first
 -- instant. After the window nothing is filled any more (a value that shows up later would be a wrong start value).
 function Live.FillBaseline()
@@ -190,6 +298,7 @@ function Live.FillBaseline()
         local money = ReadMoney()
         if money ~= nil then s.money = money end
     end
+    ObserveXP(s)
 end
 
 local function NewSession(key)
@@ -217,6 +326,23 @@ local function Observe(s, money)
         spent = spent + (last - money)
     end
     s.gained, s.spent, s.moneyLast = gained, spent, money
+    Tell("gained", math.max(0, money - last))
+    Tell("spent", math.max(0, last - money))
+end
+
+local ZONE_STATS = { [107] = "kills", [1487] = "blows" }     -- the statistics that are counted per zone
+
+-- What a statistic has grown since the last reading goes to the current zone. The first reading of a session compares with its start value,
+-- but only while the session is young: what is older is not known to have happened here.
+local function ObserveStat(s, id, number)
+    local field = ZONE_STATS[id]
+    if not field or not Finite(number) then return end
+    if type(s.seen) ~= "table" then s.seen = {} end
+    if Finite(s.seen[id]) and number < s.seen[id] then return end                     -- a statistic never goes down
+    local last = s.seen[id]
+    if not Finite(last) and type(s.stats) == "table" and Finite(s.start) and Now() - s.start <= BASELINE_WINDOW then last = s.stats[id] end
+    Tell(field, Finite(last) and math.max(0, number - last) or 0)
+    s.seen[id] = number
 end
 
 local function CountMoney()                  -- a money event: counted whether the window is open or not (one GetMoney, nothing else)
@@ -224,6 +350,13 @@ local function CountMoney()                  -- a money event: counted whether t
     if type(s) ~= "table" or s.key ~= CharKey() then return end
     local money = ReadMoney()
     if money ~= nil then Observe(s, money) end
+    return money == nil and zeroSince ~= nil                                          -- a 0 that still has to be confirmed
+end
+
+local function CountXP()                     -- an experience or level event: counted whether the window is open or not
+    local s = type(StatTrackerUI) == "table" and not Live.frozen and StatTrackerUI.session or nil
+    if type(s) ~= "table" or s.key ~= CharKey() then return end
+    ObserveXP(s)
 end
 
 -- Played time: the game answers RequestTimePlayed with TIME_PLAYED_MSG (seconds in total, seconds at this level). Any answer, also the
@@ -269,9 +402,12 @@ end
 -- ---------------------------------------------------------------------------------------------------- the values
 
 -- { time, available, session = { key, display, start, age }, gold = { now, delta, gained, spent }, stats = { { id, label, text, number, coin, delta, state } },
---   played = { total, base, age, estimate }, rates = { ready, minAge, gold, kills, killsLabel }, zone = what ns.Gather.Now answers }
+--   played = { total, base, age, estimate }, xp = { level, gained, levels }, rates = { ready, minAge, gold, kills, killsLabel, xp, levels,
+--   toLevel }, zone = what ns.Gather.Now answers }
 -- state is "LIVE" (the game gave a value) or "UNKNOWN" (no value: never shown as 0); played is missing until the game has answered;
--- the rates (per hour: copper, creatures killed) are there once the session is RATE_MIN_AGE seconds old
+-- the rates (per hour: copper, creatures killed, experience, levels; toLevel: seconds to the next level at that rate) are there once the
+-- session is RATE_MIN_AGE seconds old. xp is missing at the maximum level, with experience switched off and without a base; xp.gained and
+-- rates.xp are missing when levels were skipped
 function Live.Values()
     Live.FillBaseline()
     local s = type(StatTrackerUI) == "table" and not Live.frozen and StatTrackerUI.session or nil
@@ -287,6 +423,7 @@ function Live.Values()
     end
     for _, def in ipairs(STATS) do
         local text, number = Reading(def)
+        if s then ObserveStat(s, def.id, number) end
         local entry = { id = def.id, label = StatName(def.id), text = text, number = number, coin = def.coin,
                         state = (text ~= nil) and "LIVE" or "UNKNOWN" }
         if number ~= nil and s and type(s.stats) == "table" and s.stats[def.id] ~= nil then
@@ -299,11 +436,24 @@ function Live.Values()
         local age = math.max(0, Now() - base.epoch)
         out.played = { total = base.total + age, base = base.total, age = age, estimate = age >= 2 }
     end
+    if s then ObserveXP(s) end
+    local xp = s and type(s.xp) == "table" and s.xp or nil
+    if xp and Finite(xp.levels) and Finite(xp.gained) and Finite(xp.level) and not XPDisabled() and not AtMaxLevel(xp.level) then
+        out.xp = { level = xp.level, levels = xp.levels }
+        if not xp.lost then out.xp.gained = xp.gained end
+    end
     out.rates = { minAge = RATE_MIN_AGE, ready = false }
     if out.session and out.session.age >= RATE_MIN_AGE then
         local hours = out.session.age / 3600
         out.rates.ready = true
         if out.gold and out.gold.delta ~= nil then out.rates.gold = out.gold.delta / hours end
+        if out.xp then
+            out.rates.levels = out.xp.levels / hours
+            if out.xp.gained ~= nil then out.rates.xp = out.xp.gained / hours end
+            if out.rates.levels > 0 and Finite(xp.cur) and Finite(xp.max) and xp.max > 0 then
+                out.rates.toLevel = (xp.max - xp.cur) / xp.max / out.rates.levels * 3600
+            end
+        end
         for _, entry in ipairs(out.stats) do
             if entry.id == 107 and entry.delta ~= nil then
                 out.rates.kills, out.rates.killsLabel = entry.delta / hours, entry.label
@@ -339,8 +489,13 @@ local function Duration(seconds)             -- 3815 -> "0d 1h 3m" (the same abb
     return string.format("%.0fd %.0fh %.0fm", math.floor(s / 86400), math.floor((s % 86400) / 3600), math.floor((s % 3600) / 60))
 end
 
+local function ToLevel(seconds)              -- the time to the next level: under a minute it would read as nothing at all
+    if seconds < 60 then return Tr("unter 1 min", "under 1 min") end
+    return Duration(seconds)
+end
+
 -- what the window (StatTrackerWindow.lua) shares with the chat: the same texts and number formats
-Live.Tr, Live.Say, Live.Amount, Live.Signed, Live.Duration = Tr, Say, Amount, Signed, Duration
+Live.Tr, Live.Say, Live.Amount, Live.Signed, Live.Duration, Live.ToLevel = Tr, Say, Amount, Signed, Duration, ToLevel
 Live.CharKey = CharKey
 Live.StatLabel = StatName                    -- the options page names the statistics with it (asked only when the page is shown: a name that failed is kept)
 
@@ -383,6 +538,11 @@ function Live.PrintStatus()
         if v.rates.kills ~= nil then
             Say("  " .. v.rates.killsLabel .. " " .. Tr("pro Stunde: ", "per hour: ") .. string.format("%.1f", v.rates.kills))
         end
+        if v.rates.xp ~= nil then Say("  " .. Tr("XP pro Stunde: ", "XP per hour: ") .. string.format("%.0f", v.rates.xp)) end
+        if v.rates.levels ~= nil then
+            Say("  " .. Tr("Level-% pro Stunde: ", "Level % per hour: ") .. string.format("%.1f %%", v.rates.levels * 100))
+        end
+        if v.rates.toLevel ~= nil then Say("  " .. Tr("Naechstes Level in: ", "Next level in: ") .. ToLevel(v.rates.toLevel)) end
     elseif v.session then
         Say("  " .. string.format(Tr("Raten ab %.0f min Sitzungsdauer", "Rates after %.0f min of session"), v.rates.minAge / 60))
     end
@@ -462,7 +622,7 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-for _, event in ipairs({ "PARTY_KILL", "QUEST_TURNED_IN", "PLAYER_MONEY", "TIME_PLAYED_MSG" }) do
+for _, event in ipairs({ "PLAYER_LEAVING_WORLD", "PARTY_KILL", "QUEST_TURNED_IN", "PLAYER_MONEY", "TIME_PLAYED_MSG", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP" }) do
     pcall(frame.RegisterEvent, frame, event)       -- an event the client does not know must not stop the others
 end
 frame:SetScript("OnEvent", function(self, event, arg1, arg2)
@@ -470,12 +630,22 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2)
         if arg1 ~= ADDON then return end
         InitSaved()
         self:UnregisterEvent("ADDON_LOADED")
+    elseif event == "PLAYER_LEAVING_WORLD" then
+        Live.away = true
     elseif event == "PLAYER_ENTERING_WORLD" then
+        Live.away = false
         OnEnter(arg1, arg2)
     elseif event == "TIME_PLAYED_MSG" then
         OnPlayed(arg1)
+    elseif event == "PLAYER_XP_UPDATE" or event == "PLAYER_LEVEL_UP" then
+        pcall(CountXP)
+        After(EVENT_DELAY, function() pcall(CountXP) end)       -- level and experience may arrive one after the other
+        if active then ScheduleRead() end
     else                                           -- PARTY_KILL, QUEST_TURNED_IN, PLAYER_MONEY
-        if event == "PLAYER_MONEY" then pcall(CountMoney) end
+        if event == "PLAYER_MONEY" then
+            local ok, unsure = pcall(CountMoney)
+            if ok and unsure then After(XP_ODD_SECONDS + 1, function() pcall(CountMoney) end) end
+        end
         if active then ScheduleRead() end
     end
 end)

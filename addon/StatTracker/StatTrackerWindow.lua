@@ -42,7 +42,7 @@ local TINT_MIN_AGE = 600                  -- seconds of session before a value i
 local TINT_PCT = 10                       -- the percent above or below the average at which the colour starts (fixed, no setting)
 local WORSE_WHEN_HIGHER = { [60] = true } -- deaths: more than the average is red, fewer is green
 
-local Tr, Say, Amount, Signed, Duration = Live.Tr, Live.Say, Live.Amount, Live.Signed, Live.Duration
+local Tr, Say, Amount, Signed, Duration, ToLevel = Live.Tr, Live.Say, Live.Amount, Live.Signed, Live.Duration, Live.ToLevel
 local function Have(fn) return type(fn) == "function" end
 local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
 local function Try(obj, method, ...)         -- a cosmetic call: a client without it just goes without
@@ -217,6 +217,16 @@ function Live.WindowLines(v)
             end
         elseif v.session then
             add(Tr("Raten", "Rates"), string.format(Tr("ab %.0f min", "after %.0f min"), v.rates.minAge / 60), "UNKNOWN")
+        end
+    end
+    if Live.RowShown("xp") and v.xp then                  -- missing at the maximum level and with experience switched off: no row at all
+        local label = Tr("XP pro Stunde", "XP per hour")
+        if not v.rates.ready then
+            add(label, string.format(Tr("ab %.0f min", "after %.0f min"), v.rates.minAge / 60), "UNKNOWN")
+        else
+            if v.rates.xp ~= nil then add(label, string.format("%.0f", v.rates.xp), "LIVE") else add(label, none, "UNKNOWN") end
+            add(Tr("Level-% pro Stunde", "Level % per hour"), string.format("%.1f %%", v.rates.levels * 100), "LIVE")
+            if v.rates.toLevel ~= nil then add(Tr("Naechstes Level in", "Next level in"), ToLevel(v.rates.toLevel), "LIVE") end
         end
     end
     if Live.RowShown("zone") then
@@ -431,7 +441,7 @@ end
 
 -- Which rows the window shows. The keys: the five statistics by id, and gold (session gold), played, rates, zone, gather, footer.
 -- A row is hidden only by a saved false: nothing saved, no settings (a file of a newer addon) or anything else means shown.
-local ROW_KEYS = { "107", "1487", "60", "98", "328", "gold", "played", "rates", "zone", "gather", "footer" }
+local ROW_KEYS = { "107", "1487", "60", "98", "328", "gold", "played", "rates", "xp", "zone", "gather", "footer" }
 Live.ROW_KEYS = ROW_KEYS
 
 function Live.RowShown(key)

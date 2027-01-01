@@ -60,6 +60,8 @@ MONEY_AT_LOGIN = 25_120_000                          # copper in the bag
 SESSION_MINUTES = 47
 LAST_SCAN_HOURS = 3
 CLOCK = "21:14:08"
+XP_LEVEL, XP_MAX = 34, 41_000                        # level and experience the level needs ...
+XP_AT_LOGIN, XP_NOW = 6_200, 24_200                  # ... and the experience at the login and 47 minutes later
 SINCE, SINCE_DE, SINCE_LEVEL = "2026-10-03", "03.10.2026", 12     # since when the demo character is tracked
 ZONE_NOW = {"en": "The Hinterlands", "de": "Hinterland"}
 # the zones of the details window and of the map: (zone id of make_demo.DEMO_ZONES, seconds, AFK seconds, {kind: pieces})
@@ -86,6 +88,10 @@ NOW = {LOGIN}
 TOC_VERSION = "{version}"
 function UnitName() return "{CHAR_NAME}" end
 function GetRealmName() return "{CHAR_REALM}" end
+XP = {XP_AT_LOGIN}
+function UnitLevel() return {XP_LEVEL} end
+function UnitXP() return XP end
+function UnitXPMax() return {XP_MAX} end
 local names = {{ {names} }}
 function GetAchievementInfo(id) return id, names[id] end
 date = function(format) if format == "%H:%M:%S" then return "{CLOCK}" end if format == "%d.%m.%Y" then return "{SINCE_DE}" end return "{SINCE}" end
@@ -102,6 +108,7 @@ def window_content(lang):
     lua.execute(f'Fire("TIME_PLAYED_MSG", {PLAYED_TOTAL}, {PLAYED_LEVEL})')
     lua.execute("RunTimers(1500)")
     lua_env.set_stats(lua, {**NOW_VALUES, 328: lua_env.coin(*GOLD_NOW)})
+    lua.globals().XP = XP_NOW
     lua.globals().MONEY = MONEY_AT_LOGIN + (GOLD_NOW[0] - GOLD_AT_LOGIN[0]) * 10000 + (GOLD_NOW[1] - GOLD_AT_LOGIN[1]) * 100 \
         + (GOLD_NOW[2] - GOLD_AT_LOGIN[2])
     lua.execute(f"RunTimers({SESSION_MINUTES * 60 - 1500})")

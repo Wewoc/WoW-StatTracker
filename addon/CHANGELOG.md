@@ -3,6 +3,15 @@
 Changes of the addon (`addon/StatTracker`), newest first; one chapter per version of the `.toc`.
 The lines of a chapter become the changelog of an addon release.
 
+## 0.6.4
+
+- New: the live window and `/statlive text` show experience per hour, level percent per hour and the time to the next level (below the maximum level)
+- New: a check box for these rows on the StatTracker page in the game's options
+- New: each play session records the experience and levels gained
+- New: for every zone it also records experience, level progress, gold received and paid out, creatures killed, killing blows, deaths, quests turned in and your level there
+- Fixed: a loading screen could book your whole money as paid out and received again in a session
+- Note: these values are saved from now on; the desktop program and the map do not show them yet
+
 ## 0.6.3
 
 - New: the time in each zone also notes how long you were in combat, dead, resting and in a group

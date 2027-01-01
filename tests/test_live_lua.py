@@ -702,6 +702,7 @@ def test_the_rates_rows_come_after_two_minutes_and_the_window_grows_with_its_row
 # ---------------------------------------------------------------- the choice of rows (StatTrackerUI.settings.rows)
 ROW_LABELS = [("107", {"Stat 107"}), ("1487", {"Stat 1487"}), ("60", {"Stat 60"}), ("98", {"Stat 98"}), ("328", {"Stat 328"}),
               ("gold", {"Session gold"}), ("played", {"Played time"}), ("rates", {"Rates"}),
+              ("xp", set()),
               ("zone", {"Zone"}), ("gather", {"Gathered"}), ("footer", {"Updated", "Last scan"})]
 
 
@@ -709,9 +710,9 @@ def shown_labels(lua):
     return [str(l.label) for l in window_lines(lua)]
 
 
-def test_the_eleven_keys_are_the_five_statistics_and_the_six_other_parts():
+def test_the_twelve_keys_are_the_five_statistics_and_the_seven_other_parts():
     lua = window_start()
-    keys = [str(lua.eval("NS.Live.ROW_KEYS")[i]) for i in range(1, 12)]
+    keys = [str(lua.eval("NS.Live.ROW_KEYS")[i]) for i in range(1, 13)]
     assert keys == [k for k, _ in ROW_LABELS]
     values = lua.eval("NS.Live.Values()")
     assert [str(int(e["id"])) for e in values.stats.values()] == keys[:5]      # the keys of the statistics are their ids
@@ -1548,8 +1549,8 @@ def click_move_box(lua):
 def test_the_page_has_a_switch_for_the_recording_of_movement_below_the_window_settings():
     lua = page_with_moves()
     assert lua.eval("NS.Live.optionsPanel.moveBox.caption.text") == "Record movement for the map"
-    assert lua.eval("NS.Live.optionsPanel.moveBox:GetChecked()") is True and lua.eval("#NS.Live.optionsPanel.boxes") == 13
-    assert lua.eval("NS.Live.optionsPanel.moveBox.points[1][2] == NS.Live.optionsPanel.boxes[11]")
+    assert lua.eval("NS.Live.optionsPanel.moveBox:GetChecked()") is True and lua.eval("#NS.Live.optionsPanel.boxes") == 14
+    assert lua.eval("NS.Live.optionsPanel.moveBox.points[1][2] == NS.Live.optionsPanel.boxes[12]")
     assert lua.eval("NS.Live.optionsPanel.linkLabel.points[1][2] == NS.Live.optionsPanel.moveBox")
     click_move_box(lua)
     assert lua.eval("StatTrackerMoves.off") is True and lua.eval("NS.Moves.IsOn()") is False
@@ -1574,7 +1575,7 @@ def test_the_movement_switch_is_in_german_for_a_german_client():
 
 
 # ---------------------------------------------------------------- the settings of the window on that page (check boxes)
-# boxes[1] locks, boxes[2] colours, boxes[3..13] are the rows in the order of NS.Live.ROW_KEYS (107, 1487, 60, 98, 328, gold, played, rates, zone, gather, footer)
+# boxes[1] locks, boxes[2] colours, boxes[3..14] are the rows in the order of NS.Live.ROW_KEYS (107, 1487, 60, 98, 328, gold, played, rates, xp, zone, gather, footer)
 def show_page(lua):
     lua.execute("local p = NS.Live.optionsPanel; p.scripts.OnShow(p)")
 
@@ -1589,26 +1590,26 @@ def click_box(lua, i):
 
 
 def captions(lua):
-    return [str(lua.eval(f"NS.Live.optionsPanel.boxes[{i}].caption.text")) for i in range(1, 14)]
+    return [str(lua.eval(f"NS.Live.optionsPanel.boxes[{i}].caption.text")) for i in range(1, 15)]
 
 
-def test_the_page_has_thirteen_check_boxes_two_for_the_window_and_eleven_for_the_rows():
+def test_the_page_has_fourteen_check_boxes_two_for_the_window_and_twelve_for_the_rows():
     lua = window_start()
-    assert lua.eval("#NS.Live.optionsPanel.boxes") == 13
+    assert lua.eval("#NS.Live.optionsPanel.boxes") == 14
     assert captions(lua)[:2] == ["Lock the window (position)", "Colour the numbers (green/red)"]
-    assert captions(lua)[7:] == ["Session gold", "Played time", "Rates per hour", "Current zone", "Gathered", "Footer (updated, last scan)"]
+    assert captions(lua)[7:] == ["Session gold", "Played time", "Rates per hour", "Experience per hour", "Current zone", "Gathered", "Footer (updated, last scan)"]
     assert captions(lua)[2:7] == [f"Statistic {k}" for k in (107, 1487, 60, 98, 328)]         # until the page is shown and the game names them
-    assert all(lua.eval(f"NS.Live.optionsPanel.boxes[{i}].kind") == "CheckButton" for i in range(1, 14))
+    assert all(lua.eval(f"NS.Live.optionsPanel.boxes[{i}].kind") == "CheckButton" for i in range(1, 15))
 
 
 def test_the_boxes_sit_in_two_columns_and_the_link_hangs_below_the_last_one():
     lua = window_start()
-    points = [lua.eval(f"NS.Live.optionsPanel.boxes[{i}].points[1]") for i in range(1, 14)]
+    points = [lua.eval(f"NS.Live.optionsPanel.boxes[{i}].points[1]") for i in range(1, 15)]
     assert [(p[4], p[5]) for p in points[:2]] == [(0, -4), (290, -4)]                          # the two window boxes side by side
     assert [(p[4], p[5]) for p in points[2:7]] == [(0, -4 - 24 * row) for row in range(5)]     # the five statistics, left column
-    assert [(p[4], p[5]) for p in points[7:10] + points[11:]] == [(290, -4 - 24 * row) for row in range(5)]     # five on the right
-    assert (points[10][4], points[10][5]) == (0, -4 - 24 * 5)                                    # the zone box ends the longer left column
-    assert lua.eval("NS.Live.optionsPanel.linkLabel.points[1][2] == NS.Live.optionsPanel.boxes[11]")
+    assert [(p[4], p[5]) for p in points[7:11] + points[12:]] == [(290, -4 - 24 * row) for row in range(6)]     # six on the right
+    assert (points[11][4], points[11][5]) == (0, -4 - 24 * 5)                                    # the zone box ends the left column
+    assert lua.eval("NS.Live.optionsPanel.linkLabel.points[1][2] == NS.Live.optionsPanel.boxes[12]")
     assert lua.eval("NS.Live.optionsPanel.appRows[1].points[1][2] == NS.Live.optionsPanel.link")      # still below the link field
 
 
@@ -1616,14 +1617,14 @@ def test_the_boxes_show_what_is_saved_when_the_page_is_shown_and_the_statistics_
     lua = window_start()
     lua.execute('NS.Live.SetLocked(true); NS.Live.SetColored(true); NS.Live.SetRowShown("60", false); NS.Live.SetRowShown("footer", false)')
     show_page(lua)
-    assert [box_checked(lua, i) for i in range(1, 14)] == [True, True, True, True, False, True, True, True, True, True, True, True, False]
+    assert [box_checked(lua, i) for i in range(1, 15)] == [True, True, True, True, False, True, True, True, True, True, True, True, True, False]
     assert captions(lua)[2:7] == ["Stat 107", "Stat 1487", "Stat 60", "Stat 98", "Stat 328"]
 
 
 def test_the_boxes_show_what_is_saved_right_after_loading_even_before_the_page_is_shown():
     lua = window_start(login=False, before='StatTrackerUI = { version = 1, settings = { colored = true, window = { locked = true }, rows = { ["98"] = false } } }')
     do_login(lua)
-    assert [box_checked(lua, i) for i in range(1, 14)] == [True, True, True, True, True, False, True, True, True, True, True, True, True]
+    assert [box_checked(lua, i) for i in range(1, 15)] == [True, True, True, True, True, False, True, True, True, True, True, True, True, True]
 
 
 def test_a_command_in_the_chat_shows_in_the_boxes_the_next_time_the_page_is_shown():
@@ -1706,7 +1707,7 @@ def test_the_two_window_boxes_explain_themselves_in_a_tooltip_and_the_row_boxes_
 def test_the_boxes_and_the_new_line_speak_german_for_a_german_client():
     lua = window_start("deDE")
     assert captions(lua)[:2] == ["Fenster sperren (Position)", "Zahlen einfaerben (gruen/rot)"]
-    assert captions(lua)[7:] == ["Session-Gold", "Spielzeit", "Raten pro Stunde", "Aktuelle Zone", "Gesammeltes",
+    assert captions(lua)[7:] == ["Session-Gold", "Spielzeit", "Raten pro Stunde", "Erfahrung pro Stunde", "Aktuelle Zone", "Gesammeltes",
                                  "Fusszeile (Aktualisiert, Letzter Scan)"]
     assert "Fenster sperren: /statlive lock, freigeben: /statlive unlock." in options_texts(lua)
     lua.execute("local b = NS.Live.optionsPanel.boxes[2]; b.scripts.OnEnter(b)")

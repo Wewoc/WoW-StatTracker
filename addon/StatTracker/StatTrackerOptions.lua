@@ -126,10 +126,11 @@ local function BuildSettings(panel, above)
         Tr("Gruen oder rot, wenn deine Rate in dieser Sitzung (Aenderung pro Stunde) mindestens 10 % ueber oder unter deinem Durchschnitt liegt. Der Durchschnitt kommt aus dem letzten Scan, verglichen wird ab 10 Minuten Sitzung; bei den Toden ist es umgekehrt. Dazu ^ (ueber) oder v (unter dem Durchschnitt) hinter dem Wert.",
            "Green or red when your rate in this session (change per hour) is at least 10 % above or below your average. The average comes from the last scan, and the comparison starts after 10 minutes of session; for deaths it is the other way round. Also ^ (above) or v (below the average) behind the value.")), head, 1, 0)
     head = Heading(Tr("Zeilen im Fenster", "Rows in the window"), panel.boxes[1], -14)
-    -- the statistics first (their names come when the page is shown), then the other six; six rows in the left column (the five statistics
-    -- and the zone), five in the right: the left one is the longer, so the next part of the page can hang below its last box
+    -- the statistics first (their names come when the page is shown), then the other seven; six rows in the left column (the five statistics
+    -- and the zone) and six in the right: both are as long, so the next part of the page can hang below the last box of the left one
     local other = {
         gold = Tr("Session-Gold", "Session gold"), played = Tr("Spielzeit", "Played time"), rates = Tr("Raten pro Stunde", "Rates per hour"),
+        xp = Tr("Erfahrung pro Stunde", "Experience per hour"),
         zone = Tr("Aktuelle Zone", "Current zone"), gather = Tr("Gesammeltes", "Gathered"),
         footer = Tr("Fusszeile (Aktualisiert, Letzter Scan)", "Footer (updated, last scan)"),
     }

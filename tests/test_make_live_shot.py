@@ -31,7 +31,7 @@ def test_the_rows_are_what_the_addon_writes_for_the_invented_session(lang):
     since = {"en": "since 2026-10-03, level 12", "de": "seit 2026-10-03, Stufe 12"}[lang]
     assert rows[0] == {"label": "Mirella-Dawnspire", "value": since, "state": "HEAD"}
     live = [r for r in rows if r["state"] == "LIVE"]
-    assert len(live) == 11                                           # five statistics, session gold, played time, two rates, zone, gathered
+    assert len(live) == 14                                           # five statistics, session gold, played time, two rates, three experience rows, zone, gathered
     assert not any(r["state"] in ("UNKNOWN", "SNAPSHOT") for r in rows)
     assert [r["state"] for r in rows[-2:]] == ["FOOT", "FOOT"]
     values = {r["label"]: r["value"] for r in rows}

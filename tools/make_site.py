@@ -88,10 +88,10 @@ STYLE = """
 # (title, text) pairs; each entry is ((English title, German title), (English text, German text))
 IN_GAME = (
     (("Live window", "Live-Fenster"),
-     ("A small window for the character you play: statistics with the change since login, session gold, played time, rates per hour, your "
+     ("A small window for the character you play: statistics with the change since login, session gold, played time, rates per hour, experience per hour, your "
       "current zone and what you gathered. <code>/statlive</code> shows or hides it.",
       "Ein kleines Fenster für den Charakter, den du spielst: Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit, "
-      "Raten pro Stunde, deine aktuelle Zone und das Gesammelte. <code>/statlive</code> blendet es ein oder aus.")),
+      "Raten pro Stunde, Erfahrung pro Stunde, deine aktuelle Zone und das Gesammelte. <code>/statlive</code> blendet es ein oder aus.")),
     (("Time per zone and gathering", "Zeit je Zone und Sammeln"),
      ("How long you were in each zone, with the AFK time in it, and what you gathered there: herbs, ore, leather, fish and disenchanted "
       "materials. The button <em>Details</em> lists it for this session or in total.",
@@ -146,7 +146,7 @@ ON_PC = (
 ILLUSTRATION = (" Illustration with invented demo values, not a screenshot of the game.",
                 " Illustration mit erfundenen Demo-Werten, kein Screenshot des Spiels.")
 GAME_SHOTS = (
-    ("live", "live", 792, 696,
+    ("live", "live", 792, 792,
      ("WoW addon live window with statistics, gold, played time, current zone, gathering and the buttons Details and Map",
       "Live-Fenster des WoW-Addons mit Statistiken, Gold, Spielzeit, aktueller Zone, Gesammeltem und den Knöpfen Details und Karte"),
      ("The live window in game." + ILLUSTRATION[0], "Das Live-Fenster im Spiel." + ILLUSTRATION[1])),
