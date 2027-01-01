@@ -221,3 +221,14 @@ def test_the_pages_carry_the_stay_and_the_flight_time(conn, tmp_path):
     assert data_of(tmp_path / "stats_map" / "zone-m1413.html")["stay"][ALICE]["seconds"] == 500
     assert data_of(tmp_path / "stats_map" / "zone-m99.html")["stay"] == {}
     assert data_of(tmp_path / "stats_map" / "index.html")["flighttime"] == {ALICE: {"1414": {"seconds": 40, "timed": 1, "count": 1}}}
+
+
+def test_a_zone_page_carries_what_happened_in_its_cells_and_the_bank_characters(conn, tmp_path):
+    spots = {ALICE: {"m1413:100x67": {"xp": "1,1,50", "stay": "1,1,400"}}, BOB: {"m1413:200x133": {"xp": "2,3,7", "unknown": "1,1,1"}}}
+    importer.import_moves(conn, {"version": 1, "source": "100-000004", "chars": {}, "spots": spots})
+    payload = page_payload.build_payload(conn, "en")
+    payload["bank"] = [BOB]
+    move_map.write(conn, payload, tmp_path / "stats.html", tmp_path / "icons")
+    zone = data_of(tmp_path / "stats_map" / "zone-m1413.html")
+    assert zone["spots"] == {"stay": {ALICE: [[403, 400]]}, "xp": {ALICE: [[403, 50]], BOB: [[602, 7]]}} and zone["bank"] == [BOB]
+    assert data_of(tmp_path / "stats_map" / "zone-m99.html")["spots"] == {}

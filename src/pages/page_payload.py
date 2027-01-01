@@ -17,9 +17,11 @@ from core import app_info
 from core import i18n
 from rules import char_names
 from rules import char_rules
+from rules import goal_rules
 from rules import heat_rules
 from rules import session_rules
 from rules import stat_derive
+from rules import xp_curve
 from store import db_read
 from store import importer
 from store import stat_values
@@ -198,6 +200,24 @@ def area_entries(conn, zones):
     return [dict(zip(fields, row)) for row in rows if row[0] in zones]
 
 
+def _zone_counts(conn, keys, chars):
+    """Adds "counts" to the zones of `chars` that have any: the sums of what the addon counted there and, for every sum that becomes a rate, the
+    seconds without AFK of exactly the sessions that counted it ("xpTime" for "xp"...). A value no session knows is left out, never 0. Nothing
+    for a database from before schema 14."""
+    if "xp" not in {row[1] for row in conn.execute("PRAGMA table_info(session_zones)")}:
+        return
+    rated = ("xp", "levels", "gained", "kills")
+    parts = [f"SUM(CASE WHEN z.afk_seconds IS NOT NULL THEN z.{name} END), "
+             f"SUM(CASE WHEN z.{name} IS NOT NULL AND z.afk_seconds IS NOT NULL THEN z.seconds - z.afk_seconds END)" for name in rated]
+    names = [n for name in rated for n in (name, f"{name}Time")] + ["quests", "deaths", "levelMin", "levelMax"]
+    for key, zone, *values in conn.execute(
+            f"SELECT s.char_key, z.zone, {', '.join(parts)}, SUM(z.quests), SUM(z.deaths), MIN(z.level_min), MAX(z.level_max) "
+            "FROM session_zones z JOIN sessions s USING (session_id) GROUP BY s.char_key, z.zone"):
+        counts = {name: value for name, value in zip(names, values) if value is not None}
+        if key in keys and counts:
+            chars[key][zone]["counts"] = counts
+
+
 def zones_payload(conn, keys):
     """The time per zone and what was gathered there, added up per character of the page over all its sessions: {"chars": {key: {zone:
     {"seconds", "afk", "gather": {kind: {item id as text: count}}}}}, "names": {zone: name}, "items": {item id as text: name}},
@@ -215,6 +235,7 @@ def zones_payload(conn, keys):
             chars.setdefault(key, {})[zone] = {"seconds": seconds, "afk": None if unknown else afk, "gather": {}}
     if not chars:
         return None
+    _zone_counts(conn, keys, chars)
     used = set()
     for key, zone, kind, item, count in conn.execute(
             "SELECT s.char_key, g.zone, g.kind, g.item_id, SUM(g.count) FROM session_gather_items g JOIN sessions s USING (session_id) "
@@ -229,6 +250,109 @@ def zones_payload(conn, keys):
     return {"chars": chars, "places": places, "maps": maps, **({"flights": flights} if flights else {}),
             "names": {zone: name for zone, name in conn.execute("SELECT zone, name FROM zone_defs") if zone in zones},
             "items": {str(item): name for item, name in conn.execute("SELECT item_id, name FROM gather_item_defs") if item in used}}
+
+
+def _scan_time(text):
+    try:
+        return datetime.strptime(text, importer.SCAN_TIME_FORMAT).timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _in_experience(conn, goal, keys, curve, series, now):
+    """A level goal of a game version with a known curve, calculated in experience: percent, growth and the days left follow what the levels
+    cost; "current" and "target" stay levels. The growth is the experience the addon counted ("xpGrowth"). None when the curve does not
+    reach the target or a level."""
+    if goal["target"] > xp_curve.last_level(curve):
+        return None
+    counted = {}
+    for key, at, gained, parts, level in conn.execute(
+            "SELECT char_key, stopped_at, xp_gained, xp_levels, level_stop FROM sessions"):
+        if key in keys and parts is not None and level is not None and 1 <= level <= len(curve):
+            # the raw experience is missing when levels were skipped: then the parts of a level, priced at the level reached
+            counted.setdefault(key, []).append((at, parts * curve[level - 1] if gained is None else gained))
+    converted = []
+    for key, one in series.items():
+        readings = [(at, xp_curve.total(curve, level)) for at, level in one["readings"]]
+        if any(value is None for _, value in readings):
+            return None
+        converted.append({"readings": readings, "gains": counted.get(key, [])})
+    result = goal_rules.evaluate({**goal, "kind": "level", "target": xp_curve.total(curve, goal["target"])}, converted, now)
+    if result["current"] is None:
+        return None
+    levels = goal_rules.evaluate(goal, list(series.values()), now)
+    return {**result, "current": levels["current"], "target": goal["target"], "growth": None, "xpGrowth": result["growth"]}
+
+
+def _goal_series(conn, kind, stat, keys):
+    """{character key: series of goal_rules} for one value, from the scans and the play sessions; the warband bank (kind "gold") is the
+    series of the key "" and belongs to no character."""
+    series = {}
+
+    def add(key, field, at, value):
+        if at is not None and value is not None:
+            series.setdefault(key, {"readings": [], "gains": []})[field].append((at, value))
+
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+    if kind in ("stat", "played"):
+        stat = stat_derive.PLAYED_TOTAL_ID if kind == "played" else stat
+        for key, at, value in conn.execute("SELECT s.char_key, s.scanned_at, v.value_num FROM scans s JOIN stat_values v USING (scan_id) "
+                                           "WHERE v.stat_id = ?", (stat,)):
+            if key in keys:
+                add(key, "readings", _scan_time(at), value)
+        if kind == "played" and "played_total" in columns:
+            rows = conn.execute("SELECT char_key, stopped_at, played_total FROM sessions")
+        elif conn.execute("PRAGMA table_info(session_stats)").fetchone():
+            rows = conn.execute("SELECT s.char_key, s.stopped_at, t.stop_value FROM session_stats t JOIN sessions s USING (session_id) "
+                                "WHERE t.stat_id = ?", (stat,))
+        else:
+            rows = ()
+        for key, at, value in rows:
+            if key in keys:
+                add(key, "readings", at, value)
+    elif kind == "level":
+        for key, at, level in conn.execute("SELECT char_key, scanned_at, level FROM scans"):
+            if key in keys:
+                add(key, "readings", _scan_time(at), level)
+        if "level_progress" in columns:
+            for key, at, level, progress, parts in conn.execute(
+                    "SELECT char_key, stopped_at, level_stop, level_progress, xp_levels FROM sessions"):
+                if key in keys:
+                    add(key, "readings", at, None if level is None else level + (progress or 0))
+                    add(key, "gains", at, parts)
+    elif kind == "gold" and "warband" in columns:
+        for key, at, money, warband in conn.execute("SELECT char_key, stopped_at, money_stop, warband FROM sessions"):
+            if key in keys:
+                add(key, "readings", at, money)
+                add("", "readings", at, warband)
+    return series
+
+
+def goals_payload(conn, keys, goals, now=None, variant=None, factions=None):
+    """The personal goals (config) with what goal_rules makes of them, in their order. A goal of a character that is not on the page is
+    left out. None when nothing is left. variant: the game version; where its experience per level is known (xp_curve), level goals are
+    calculated in experience. factions: {character key: faction}; a goal of a faction counts its characters only, without the warband bank."""
+    now = datetime.now().timestamp() if now is None else now
+    out = []
+    for goal in goals or ():
+        char = goal.get("char") or ""
+        faction = None if char else goal.get("faction")
+        if char:
+            members = {char} & set(keys)
+        elif faction:
+            members = {key for key in keys if (factions or {}).get(key) == faction}
+        else:
+            members = set(keys)
+        if not members:
+            continue
+        series = _goal_series(conn, goal["kind"], goal.get("stat"), members)
+        if char or faction:
+            series.pop("", None)                       # the warband bank belongs to the account, not to a character or a faction
+        result = None
+        if goal["kind"] == "level" and variant in xp_curve.CURVES and "xp_gained" in {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}:
+            result = _in_experience(conn, goal, members, xp_curve.CURVES[variant], series, now)
+        out.append({**goal, **(result or goal_rules.evaluate(goal, list(series.values()), now))})
+    return out or None
 
 
 def _newest_scans(conn):
@@ -249,15 +373,17 @@ def hidden_keys(conn, rules, target="page") -> set:
     return char_rules.hidden_keys(_newest_scans(conn)[1], rules, target) if rules else set()
 
 
-def build_payload(conn, lang=None, history=None, top5=None, rules=None):
+def build_payload(conn, lang=None, history=None, top5=None, rules=None, goals=None, variant=None):
     """The data of the stats page. history: the links to the history pages (update_history_pages),
     left out of the payload when there are none. top5: the tiles of the Top 5 block (config.top5), left out when there are none.
+    goals: the personal goals of this game version (variant), left out when there are none.
     rules: the rules of this game version (config.char_rules[variant]); a character they keep off the page is not in the payload at all
     (none given = nobody is kept off, which is what the settings of the window read to offer every character)."""
     lang = lang or i18n.get_language()
     scans, chars = _newest_scans(conn)
     hidden = char_rules.hidden_keys(chars, rules, "page")
     chars = [c for c in chars if c["key"] not in hidden]
+    bank = sorted(char_rules.bank_keys(rules) & {c["key"] for c in chars})
     scan_to_char = {r[0]: r[1] for r in scans if r[1] not in hidden}
 
     defs = {r[0]: {"id": r[0], "name": r[1], "cat": r[2], "v": {}}
@@ -284,6 +410,8 @@ def build_payload(conn, lang=None, history=None, top5=None, rules=None):
                "chars": chars,
                "stats": sorted(defs.values(), key=lambda d: (d["cat"], d["name"])),
                "derived": derived_payload(list(defs.values()), chars, lang)}
+    if bank:
+        payload["bank"] = bank
     recent = recent_payload(conn, chars, lang)
     if recent:
         payload["recent"] = recent
@@ -306,4 +434,7 @@ def build_payload(conn, lang=None, history=None, top5=None, rules=None):
         payload["history"] = history
     if top5:
         payload["top5"] = [dict(tile) for tile in top5]
+    reached = goals_payload(conn, {c["key"] for c in chars}, goals, variant=variant, factions={c["key"]: c.get("faction") for c in chars})
+    if reached:
+        payload["goals"] = reached
     return payload

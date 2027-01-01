@@ -5,7 +5,8 @@
 # StatTracker - the movement map: pages of their own next to the stats page, in the folder "<name of the stats page>_map": index.html (the
 # continents, the zones colored by the time of movement, the flight routes) and one zone-m<id>.html per zone (its picture with the cells on it).
 # Each page carries its data and pictures itself, because the program window cannot load files beside a page; the way from one to the other
-# is a link. Template: src/movemap.html. The selection (character, way, strength, continent) travels in the "#" of the links.
+# is a link. Template: src/movemap.html. The selection (character, way, what the cells show, strength, continent) travels in the "#" of the links.
+# A zone page also carries what happened in each cell (stay, combat, experience, gold, deaths), to color by it and to name it on hovering.
 #
 # Single writer of that folder. A page is written only when its text changed, and a page of a zone that is gone is removed, so deleting or
 # hiding a character, another language and a new program version need no rule of their own: the pages carry no time of writing. The database
@@ -44,6 +45,9 @@ def folder(html_path):
     return html_path.parent / f"{html_path.stem}_map"
 
 
+SPOTS = ("stay", "combat", "xp", "gold", "deaths")      # what the addon counts per cell besides the ways; the order is that of the choice
+
+
 def _way(name):
     return FORMS.get(name) or (name if name in WAYS else "other")
 
@@ -74,6 +78,31 @@ def read_movement(conn, keys):
                 number = row * entry["grid"] + column
                 cells[number] = cells.get(number, 0) + seconds
     return zones
+
+
+def read_spots(conn, keys, movement):
+    """{zone: {what: {key: {cell number: value}}}}: what happened in the cells of the zones of `movement` (read_movement), all recordings added
+    up, on the grid of the zone. {} for a database from before schema 14."""
+    if not conn.execute("PRAGMA table_info(movement_spots)").fetchone():
+        return {}
+    found = {}
+    for key, zone, grid, rows, what, text in conn.execute(
+            "SELECT char_key, zone, grid, rows, what, cells FROM movement_spots ORDER BY zone, char_key, what, source, file_key"):
+        if key not in keys or zone not in movement or what not in SPOTS or grid <= 0 or rows <= 0:
+            continue
+        entry = movement[zone]
+        cells = found.setdefault(zone, {}).setdefault(what, {}).setdefault(key, {})
+        for part in text.split(";"):
+            try:
+                column, row, value = map(int, part.split(","))
+            except ValueError:
+                continue
+            column = int((column + 0.5) / grid * entry["grid"])
+            row = int((row + 0.5) / rows * entry["rows"])
+            if 0 <= column < entry["grid"] and 0 <= row < entry["rows"] and value > 0:
+                number = row * entry["grid"] + column
+                cells[number] = cells.get(number, 0) + value
+    return found
 
 
 STAY_FIELDS = ("afk", "combat", "dead", "rested", "group")      # the times of a zone of a session besides the whole stay
@@ -275,6 +304,7 @@ def write(conn, payload, html_path, icons_dir=None, game_dir=None, product=None,
 
     starts = recording_starts(conn, set(keys))
     stay = read_stay(conn, starts, set(movement))
+    spots = read_spots(conn, set(keys), movement)
 
     listed, written = [], {INDEX}
     for zone, found in sorted(movement.items()):
@@ -291,7 +321,8 @@ def write(conn, payload, html_path, icons_dir=None, game_dir=None, product=None,
         totals = {key: {way: sum(cells.values()) for way, cells in ways.items() if cells} for key, ways in found["chars"].items()}
         listed.append({"zone": zone, "name": name, "file": page, "place": places.get(zone), "area": outlines.get(zone),
                        "totals": totals})
-        zone_data = {**common, "kind": "zone", "name": name, "image": image, "grid": found["grid"], "rows": found["rows"],
+        happened = {what: {key: sorted(cells.items()) for key, cells in by_key.items()} for what, by_key in spots.get(zone, {}).items()}
+        zone_data = {**common, "spots": happened, "bank": payload.get("bank") or [], "kind": "zone", "name": name, "image": image, "grid": found["grid"], "rows": found["rows"],
                      "width": width, "height": height, "minimap": bool(mini), "tiles": tiles, "stay": stay.get(zone, {}),
                      "cells": {key: {way: sorted(cells.items()) for way, cells in ways.items()} for key, ways in found["chars"].items()}}
         _put(folder(html_path) / page, _document(template, zone_data))

@@ -68,9 +68,14 @@ local function Have(fn) return type(fn) == "function" end
 local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
 local function Now() return time() end
 
-local function Tell(field, amount)           -- to the zone counters (loaded after this file); they never cost anything else
-    local gather = ns.Gather
+local SPOTS = { xp = "xp", gained = "gold" }  -- what is also counted in the cell of the map where it happened
+
+local function Tell(field, amount)           -- to the zone and cell counters (loaded after this file); they never cost anything else
+    local gather, moves = ns.Gather, ns.Moves
+    -- gold received at a vendor, the mail, the auction house, a trade or a bank was not earned in this zone; 0 still says that it is counted
+    if field == "gained" and type(moves) == "table" and Have(moves.Trading) and moves.Trading() then amount = 0 end
     if type(gather) == "table" and Have(gather.Add) then pcall(gather.Add, field, amount) end
+    if SPOTS[field] and type(moves) == "table" and Have(moves.Spot) then pcall(moves.Spot, SPOTS[field], amount) end
 end
 
 local function After(delay, fn)             -- true when the timer was set
@@ -408,12 +413,37 @@ end
 -- the rates (per hour: copper, creatures killed, experience, levels; toLevel: seconds to the next level at that rate) are there once the
 -- session is RATE_MIN_AGE seconds old. xp is missing at the maximum level, with experience switched off and without a base; xp.gained and
 -- rates.xp are missing when levels were skipped
+-- The gold in the warband bank (copper), or nil: a client without it, behind a loading screen, or a 0 that cannot be trusted (the game may
+-- also answer it when it does not know). An emptied bank is told as 0 only if an amount above 0 was read before and the game then said the
+-- account's money changed; it stays 0 until an amount is read again.
+local BANK_CHANGE_SECONDS = 60                 -- how long after that message a 0 is taken for the emptied bank
+local bankKnown, bankEmptied, bankChangedAt = false, false, nil
+
+function Live.BankChanged()
+    bankChangedAt = Now()
+end
+
+local function ReadWarband()
+    if Live.away or type(C_Bank) ~= "table" or not Have(C_Bank.FetchDepositedMoney) then return nil end
+    local account = type(Enum) == "table" and type(Enum.BankType) == "table" and Enum.BankType.Account or 2
+    local ok, value = pcall(C_Bank.FetchDepositedMoney, account)
+    if not (ok and Finite(value)) then return nil end
+    if value > 0 then
+        bankKnown, bankEmptied = true, false
+        return value
+    end
+    if value == 0 and bankKnown and bankChangedAt and Now() - bankChangedAt <= BANK_CHANGE_SECONDS then bankEmptied = true end
+    if value == 0 and bankEmptied then return 0 end
+    return nil
+end
+
 function Live.Values()
     Live.FillBaseline()
     local s = type(StatTrackerUI) == "table" and not Live.frozen and StatTrackerUI.session or nil
     if type(s) ~= "table" or s.key ~= CharKey() then s = nil end
     local out = { time = Now(), available = Have(GetStatistic), stats = {} }
     if s then out.session = { key = s.key, display = DisplayName(s.key), start = s.start, age = Now() - s.start } end
+    out.warband = ReadWarband()
     local money = ReadMoney()
     if money ~= nil then
         if s then Observe(s, money) end

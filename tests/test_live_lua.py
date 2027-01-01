@@ -1097,6 +1097,20 @@ def test_the_lock_is_saved_with_the_position_and_survives_a_reload():
     assert try_drag(lua) == 0
 
 
+def test_the_padlock_of_the_window_locks_releases_and_shows_the_state():
+    lua = window_start()
+    lua.execute("NS.Live.OpenWindow()")
+    icon = lambda: lua.eval("NS.Live.window.lock.icon")
+    click = lambda: lua.execute("local b = NS.Live.window.lock; b.scripts.OnClick(b)")
+    assert icon().endswith("LockButton-Unlocked-Up")
+    click()
+    assert lua.eval("NS.Live.IsLocked()") is True and icon().endswith("LockButton-Locked-Up") and try_drag(lua) == 0
+    click()
+    assert lua.eval("NS.Live.IsLocked()") is False and try_drag(lua) == 2
+    lua.execute('SlashCmdList["STATLIVE"]("lock")')                    # the command changes the padlock too
+    assert icon().endswith("LockButton-Locked-Up")
+
+
 def test_the_window_can_be_locked_before_it_was_ever_opened():
     lua = window_start()
     assert lua.eval("NS.Live.window") is None

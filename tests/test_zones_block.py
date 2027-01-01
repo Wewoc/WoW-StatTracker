@@ -11,7 +11,7 @@ from core import i18n
 from pages import page_payload
 from pages.blocks import layout, zones
 from pages.blocks.view import View
-from rules import zone_rules
+from rules import char_rules, zone_rules
 from store import db_schema, importer
 
 GATHER = {"mine": {"nodes": 1, "items": {2770: 4}}, "herb": {"nodes": 3, "items": {2449: 3, 765: 7}}}
@@ -126,3 +126,49 @@ def test_the_blocks_that_follow_the_ticked_characters_stand_below_the_selection(
         if number not in (6, 7):
             follows = getattr(layout.MODULES[name], "USES_SELECTION", False)
             assert (text.index(f'data-slot="{number}"') >= picker) == (follows or name == "footer"), name
+
+
+def counted_records(seconds=1200, afk=0):
+    zone = {"time": seconds, "afk": afk, "xp": 3000, "levels": 0.5, "gained": 45000, "kills": 40, "quests": 2, "deaths": 1,
+            "levelMin": 49, "levelMax": 50}
+    return [{"key": "A-", "start": 100, "stop": 200, "zones": {"m1": zone}},
+            {"key": "A-", "start": 300, "stop": 400, "zones": {"m1": {"time": 5000, "afk": 0}}}]          # counted nothing: not in any rate
+
+
+def table_of(html, view):
+    return rows(html.split(f'id="zonest_{view}"')[1].replace("\u00a0", " "))
+
+
+def test_the_rates_take_only_the_time_in_which_something_was_counted(conn):
+    data = stored(conn, counted_records(seconds=1200, afk=300))
+    assert data["chars"]["A-"]["m1"]["counts"]["xpTime"] == 900
+    html = zones.render(payload(data))
+    assert table_of(html, "level") == [["Loch &lt;Modan&gt;", "1 h 43 min", "49–50", "12,000", "200.0 %", "2"]]
+    assert table_of(html, "yield")[0][2:] == ["18.00 g", "160", "1"]
+
+
+def test_under_ten_counted_minutes_there_is_no_rate_but_the_sums_stay(conn):
+    html = zones.render(payload(stored(conn, counted_records(seconds=500))))
+    assert table_of(html, "level")[0][2:] == ["49–50", "–", "–", "2"]
+
+
+def test_without_anything_counted_there_is_no_choice_of_views(conn):
+    html = zones.render(payload(stored(conn)))
+    assert "zview_" not in html and "zonest_level" not in html
+
+
+def test_a_bank_character_is_left_out_of_the_views_that_compare_zones_only(conn):
+    records = counted_records() + [{"key": "B-", "start": 100, "stop": 200, "zones": {"m2": {"time": 900, "afk": 0, "gained": 500000}}}]
+    data = payload(stored(conn, records))
+    data["bank"] = ["B-"]
+    html = zones.render(data)
+    assert [row[0] for row in table_of(html, "yield")] == ["Loch &lt;Modan&gt;"] and "Without bank characters." in html
+    assert "Durotar" in html.split('id="zonest"')[1].split("</table>")[0]                       # still there among the gathering
+
+
+def test_the_bank_marks_reach_the_payload_and_hide_nobody(conn):
+    importer.import_data(conn, {"meta": {1: {"name": "x", "cat": "y"}}, "chars": {k: {"scannedAt": "2026-12-01 10:00:00", "stats": {1: "5"}}
+                                                                                  for k in ("A-", "B-")}, "history": {}})
+    built = page_payload.build_payload(conn, "en", rules=char_rules.with_bank([], ["B-", "Gone-"]))
+    assert built["bank"] == ["B-"] and [c["key"] for c in built["chars"]] == ["A-", "B-"]
+    assert "bank" not in page_payload.build_payload(conn, "en")

@@ -358,3 +358,95 @@ def test_on_foot_and_in_slow_forms_a_long_jump_is_a_teleport(state):
     walk(lua, 3, 0.05)
     logout(lua)
     assert recorded(lua) == {}
+
+
+def spots(lua):
+    """{what: total} of Alice over all zones and cells, from the saved text."""
+    out = {}
+    char = lua.eval('StatTrackerMoves.spots["Alice-Realm"]')
+    for _zone, kinds in ([] if char is None else char.items()):
+        for what, text in kinds.items():
+            out[what] = out.get(what, 0) + sum(int(part.split(",")[2]) for part in filter(None, text.split(";")))
+    return out
+
+
+def test_the_stay_counts_standing_too_and_the_fight_is_part_of_it():
+    lua = boot()
+    lua.execute("Wait(5)")
+    lua.execute("function UnitAffectingCombat() return true end; Wait(3)")
+    logout(lua)
+    assert spots(lua) == {"stay": 8, "combat": 3}
+    assert seconds(lua) == {}                               # standing is no movement
+
+
+@pytest.mark.parametrize("state", ["function UnitIsAFK() return true end", "TAXI = true", "VEHICLE = true", "DEAD = true", "INSTANCE = true",
+                                   "NS.Live.away = true"])
+def test_where_no_spot_is_counted(state):
+    lua = boot()
+    lua.execute(state + "; Wait(5)")
+    logout(lua)
+    assert spots(lua) == {}
+
+
+def test_a_death_counts_in_its_cell_although_dead():
+    lua = boot()
+    lua.execute('DEAD = true; Fire("PLAYER_DEAD")')
+    logout(lua)
+    assert spots(lua) == {"deaths": 1}
+
+
+def test_spots_add_up_over_a_reload_and_reset_deletes_them():
+    lua = boot()
+    lua.execute("Wait(5)")
+    logout(lua)
+    saved = lua.eval('StatTrackerMoves.spots["Alice-Realm"]["m1440:200x133"]["stay"]')
+    again = boot('StatTrackerMoves = { version = 1, source = "s", chars = {}, art = {}, spots = { ["Alice-Realm"] = '
+                 '{ ["m1440:200x133"] = { stay = "' + saved + '" } } } }')
+    again.execute("Wait(5)")
+    logout(again)
+    assert spots(again) == {"stay": 10}
+    again.execute('SlashCmdList.STATMOVES("reset confirm")')
+    assert spots(again) == {}
+
+
+def test_off_counts_no_spot():
+    lua = boot()
+    lua.execute('SlashCmdList.STATMOVES("off"); Wait(5); Fire("PLAYER_DEAD")')
+    logout(lua)
+    assert spots(lua) == {}
+
+
+@pytest.mark.parametrize("shown, closed", [("MERCHANT_SHOW", "MERCHANT_CLOSED"), ("MAIL_SHOW", "MAIL_CLOSED"),
+                                           ("AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED"), ("TRADE_SHOW", "TRADE_CLOSED"),
+                                           ("BANKFRAME_OPENED", "BANKFRAME_CLOSED")])
+def test_gold_is_not_placed_while_it_only_changes_hands(shown, closed):
+    lua = boot()
+    lua.execute(f'Fire("{shown}"); NS.Moves.Spot("gold", 100); NS.Moves.Spot("xp", 50); Fire("{closed}"); NS.Moves.Spot("gold", 7)')
+    logout(lua)
+    assert spots(lua) == {"gold": 7, "xp": 50}
+
+
+def test_only_the_guild_bank_of_the_interactions_holds_gold_back():
+    lua = boot("Enum = { PlayerInteractionType = { GuildBanker = 10 } }")
+    lua.execute('Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 4); NS.Moves.Spot("gold", 1)')     # a quest giver
+    lua.execute('Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 10); NS.Moves.Spot("gold", 100)')
+    lua.execute('Fire("PLAYER_ENTERING_WORLD"); NS.Moves.Spot("gold", 2)')                        # a loading screen closes the windows
+    logout(lua)
+    assert spots(lua) == {"gold": 3}
+
+
+@pytest.mark.parametrize("call", ['"xp", 0/0', '"xp", 1/0', '"xp", -1', '"xp", 0', '"xp", nil'])
+def test_an_unusable_amount_marks_nothing(call):
+    lua = boot()
+    lua.execute(f"NS.Moves.Spot({call})")
+    logout(lua)
+    assert spots(lua) == {}
+
+
+def test_a_window_in_which_gold_changes_hands_is_told():
+    lua = boot()
+    assert lua.eval("NS.Moves.Trading()") is False
+    lua.execute('Fire("MAIL_SHOW")')
+    assert lua.eval("NS.Moves.Trading()") is True
+    lua.execute('Fire("MAIL_CLOSED")')
+    assert lua.eval("NS.Moves.Trading()") is False

@@ -111,10 +111,10 @@ ON_PC = (
       "Zeile sehen.")),
     (("Zones and heat map", "Zonen und Heatmap-Karte"),
      ("A table of time and gathering per zone, and a map of the continents with the visited zones colored from yellow to red and your "
-      "flight routes. The movement map shows zone by zone, on the minimap of the game, where you moved and how much of it on a mount.",
+      "flight routes. The movement map shows zone by zone, on the minimap of the game, where you moved and how much of it on a mount. Experience, gold and kills per hour show which zones pay off.",
       "Eine Tabelle mit Zeit und Gesammeltem je Zone und eine Karte der Kontinente, auf der die besuchten Zonen von Gelb bis Rot "
       "eingefärbt sind, mit deinen Flugrouten. Die Bewegungskarte zeigt Zone für Zone auf der Minikarte des Spiels, wo du unterwegs warst "
-      "und wie viel davon auf dem Mount.")),
+      "und wie viel davon auf dem Mount. Erfahrung, Gold und Kills je Stunde zeigen, welche Zonen sich lohnen.")),
     (("Gold, kills and deaths per hour", "Gold, Kills und Tode pro Stunde"),
      ("Rates per hour played for each character and as a total, and what was added since an earlier scan. If a number cannot be worked "
       "out, the page says why.",

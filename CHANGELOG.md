@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- New: the **Zones** block has the views **Leveling** (experience and level percent per hour, level range, quests) and **Yield** (gold and kills per hour, deaths).
+- New: the **Map** block can color the zones by level percent, gold and kills per hour.
+- New: on a zone page of the movement map, **Colored by** shows movement, stay, combat, experience, gold earned or deaths; the pointer on a spot names its values.
+- New: **bank characters** can be marked on the Characters tab; they are left out where zones are compared.
+- Changed: the circles of the map are smaller, so they cover less of the zones below.
+- Note: values per spot, and gold per zone without vendor, mail, auction house, trade and bank, need addon 0.6.5. Experience and the other values per zone are recorded since addon 0.6.4; the sessions still in the addon's file are filled in at the next read. Nothing earlier can be added.
+- Note: the database is converted at the first import (a backup is written first); an older StatTracker cannot open it afterwards.
+
 ## 0.6.0
 
 - New: a **Chat** tab (off by default) answers questions about your stored statistics with a model running on your computer (Ollama or Magnitude, installed by you).

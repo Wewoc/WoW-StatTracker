@@ -15,6 +15,8 @@
 #   active_theme      number of the colour scheme of the window (core/theme.py; default 1, unknown numbers fall back)
 #   group_presets     the presets of the Groups block of the stats page: [{name, by, off: [figure ids], extras: [{id, agg}]}];
 #                     only the shape is checked here (what a preset may name is checked when it is applied)
+#   goals             the personal goals of the stats page per game version: {variant: [{kind, stat, char, faction, target, days}]} (rules/goal_rules.py);
+#                     no fixed number of goals
 #   top5              the tiles of the Top 5 block at the top of the stats page, per game version: {variant: [{stat: statistic id,
 #                     agg: "sum"|"avg"|"max", by: "all"|"class"|"race"|"faction"|"realm"|"char", value: the scope as text, "" for all}]},
 #                     at most TOP5_MAX per version; only the shape is checked here (tile_rules and the block know what a tile may name); a version
@@ -23,6 +25,7 @@
 #   char_rules        the rules that keep characters out of the outputs, per game version: {variant: [{type: text, value: text, for: [texts]}]},
 #                     at most CHAR_RULES_MAX per version; "for" (the outputs a rule applies to) is left out when it is missing or no list; only the
 #                     shape is checked here (rules/char_rules.py knows the types and targets); a version without rules has no entry
+#   bank_chars        the bank characters per game version: still shown, left out where zones are compared
 #   char_blacklist    the characters that were deleted from the database of a game version and that the import does not read again:
 #                     {variant: ["Name-Realm", ...]}, at most CHAR_BLACKLIST_MAX per version, no key twice; a version with none has no entry
 #   ai_chat           the Chat tab is switched on (default off; while off no model server is asked)
@@ -79,8 +82,10 @@ def defaults() -> dict:
         "active_theme": theme.DEFAULT_THEME,
         "group_presets": [],
         "top5": {},
+        "goals": {},
         "char_rules": {},
         "char_blacklist": {},
+        "bank_chars": {},
         "ai_chat": False,
         "ai_server": False,
         "ai_model": {},
@@ -114,6 +119,9 @@ def clean_presets(raw) -> list:
     return clean[:PRESETS_MAX]
 
 
+GOAL_KINDS = ("stat", "played", "level", "gold")
+
+
 def clean_top5(raw) -> list:
     """The tiles of the Top 5 block that are shaped like one: a statistic (whole number), a function, a scope and its value (texts; the value
     may be empty). Whatever is not shaped like that is dropped; at most TOP5_MAX are kept, in their order."""
@@ -143,6 +151,37 @@ def clean_top5_by_variant(raw) -> dict:
             if tiles:
                 clean[variant] = tiles
     return clean
+
+
+def clean_goals(raw) -> list:
+    """The personal goals that are shaped like one: a kind, a target above 0, the days of the period (1 to 365), the character ("" = the
+    account), for a statistic its number and, for a goal of one faction instead of the account, that faction. Whatever is not shaped like that is dropped; their number is not limited."""
+    if not isinstance(raw, list):
+        return []
+    clean = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        kind, stat, char, target, days = (item.get(k) for k in ("kind", "stat", "char", "target", "days"))
+        if not (kind in GOAL_KINDS and isinstance(char, str) and _is_int(days) and 1 <= days <= 365
+                and (_is_int(target) or isinstance(target, float)) and 0 < target < 10 ** 18 and (kind != "stat" or _is_int(stat))):
+            continue
+        goal = {"kind": kind, "char": char, "target": target, "days": days}
+        if kind == "stat":
+            goal["stat"] = stat
+        faction = item.get("faction")
+        if not char and isinstance(faction, str) and faction:
+            goal["faction"] = faction
+        clean.append(goal)
+    return clean
+
+
+def clean_goals_by_variant(raw) -> dict:
+    """clean_goals for every game version that keeps a goal."""
+    if not isinstance(raw, dict):
+        return {}
+    clean = {variant: clean_goals(goals) for variant, goals in raw.items() if isinstance(variant, str) and VARIANT_RE.fullmatch(variant)}
+    return {variant: goals for variant, goals in clean.items() if goals}
 
 
 def clean_rule_list(raw) -> list:
@@ -222,8 +261,10 @@ def _sanitize(raw: dict) -> dict:
         cfg["active_theme"] = raw["active_theme"]
     cfg["group_presets"] = clean_presets(raw.get("group_presets"))
     cfg["top5"] = clean_top5_by_variant(raw.get("top5"))
+    cfg["goals"] = clean_goals_by_variant(raw.get("goals"))
     cfg["char_rules"] = clean_char_rules(raw.get("char_rules"))
     cfg["char_blacklist"] = clean_char_blacklist(raw.get("char_blacklist"))
+    cfg["bank_chars"] = clean_char_blacklist(raw.get("bank_chars"))          # the same shape: keys per game version
     if isinstance(raw.get("ai_chat"), bool):
         cfg["ai_chat"] = raw["ai_chat"]
     if isinstance(raw.get("ai_server"), bool):

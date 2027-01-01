@@ -19,6 +19,17 @@ TARGETS = ("page", "excel")
 SCOPE_TYPES = ("char", "class", "race", "faction", "realm")      # the scopes of tile_rules.members (without "all": a rule naming everybody is no rule)
 LEVEL_BELOW = "level_below"
 TYPES = SCOPE_TYPES + (LEVEL_BELOW,)
+BANK = "bank"          # not a rule that hides: it marks a bank character, which the page leaves out where zones are compared
+
+
+def with_bank(rules, keys) -> list:
+    """The rules plus one mark per bank character (config.bank_chars), so that they travel to the page together. As a type that is not in TYPES a mark
+    keeps nobody off any output."""
+    return list(rules or ()) + [{"type": BANK, "value": key} for key in keys or ()]
+
+
+def bank_keys(rules) -> set:
+    return {rule["value"] for rule in rules or () if isinstance(rule, dict) and rule.get("type") == BANK and isinstance(rule.get("value"), str)}
 
 
 def applies(rule, target: str) -> bool:

@@ -62,6 +62,13 @@ def test_a_new_database_and_a_migrated_one_have_the_same_tables_and_nothing_is_l
     for column in ("combat_seconds", "dead_seconds", "rested_seconds", "group_seconds"):      # nor these (schema 13)
         old.execute(f"ALTER TABLE session_zones DROP COLUMN {column}")
     old.execute("ALTER TABLE session_flights DROP COLUMN seconds")
+    old.execute("DROP TABLE movement_spots")                       # nor what schema 14 added
+    for table, added in (("sessions", ("xp_gained", "xp_levels", "level_start", "level_stop")),
+                         ("session_zones", ("xp", "levels", "gained", "spent", "deaths", "quests", "kills", "blows", "level_min", "level_max"))):
+        for column in added:
+            old.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    for column in ("warband", "level_progress"):                   # nor what schema 15 added
+        old.execute(f"ALTER TABLE sessions DROP COLUMN {column}")
     old.execute("PRAGMA user_version = 9")
     old.commit()
     old.close()
@@ -183,3 +190,45 @@ def test_the_lines_of_the_import():
     assert len(lines) == 3 and "2" in lines[0] and "Carl-Realm" in lines[2]
     for status in ("too_new", "invalid", "error"):
         assert len(stat_parser.moves_lines(importer.MovesResult(status, detail="x"))) == 1
+
+
+def spot_rows(conn):
+    return conn.execute("SELECT char_key, zone, grid, rows, what, cells FROM movement_spots ORDER BY char_key, zone, what").fetchall()
+
+
+def spots(cells="1,2,30", key="Alice-Realm", what="xp"):
+    return {key: {ZONE: {what: cells}}}
+
+
+def test_the_spots_are_stored_apart_from_the_movement(conn):
+    assert importer.import_moves(conn, variable(spots=spots()))[:4] == ("ok", 1, 0, 0)
+    assert spot_rows(conn) == [("Alice-Realm", "m1413", 200, 133, "xp", "1,2,30")]
+    assert [row[6] for row in rows(conn)] == ["foot"]
+
+
+def test_of_a_cell_the_larger_value_stays(conn):
+    importer.import_moves(conn, variable(spots=spots("1,2,30;4,5,6")))
+    importer.import_moves(conn, variable(spots=spots("1,2,90;7,8,1")))
+    importer.import_moves(conn, variable(spots=spots("1,2,30")))
+    assert [row[5] for row in spot_rows(conn)] == ["1,2,90;4,5,6;7,8,1"]
+
+
+@pytest.mark.parametrize("bad", ["x", {"Alice-Realm": "x"}, {"Alice-Realm": {"nonsense": {}}}, {"Alice-Realm": {ZONE: {"xp": "1,2"}}},
+                                 {"Alice-Realm": {ZONE: {"XP!": "1,2,3"}}}])
+def test_unusable_spots_are_counted_and_the_movement_is_stored(conn, bad):
+    result = importer.import_moves(conn, variable(spots=bad))
+    assert result.status == "ok" and result.skipped == 1 and spot_rows(conn) == [] and len(rows(conn)) == 1
+
+
+def test_spots_of_a_character_without_a_scan_or_deleted_on_purpose_are_left_out(conn):
+    result = importer.import_moves(conn, variable(spots={**spots(key="Nobody-Realm"), **spots(key="Bob-Realm")}), skip=["Bob-Realm"])
+    assert result.unknown == ("Nobody-Realm",) and spot_rows(conn) == []
+
+
+def test_deleting_and_folding_a_character_take_its_spots_along(conn):
+    importer.import_moves(conn, variable(spots={**spots(key="Alice-"), **spots(key="Bob-Realm")}))
+    assert importer.folded_keys(conn, {"Alice-": "Alice-Realm"}) == {"Alice-": "Alice-Realm"}
+    importer.fold_chars(conn, {"Alice-": "Alice-Realm"})
+    assert [row[0] for row in spot_rows(conn)] == ["Alice-Realm", "Bob-Realm"]
+    importer.delete_chars(conn, ["Bob-Realm"])
+    assert [row[0] for row in spot_rows(conn)] == ["Alice-Realm"]

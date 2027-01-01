@@ -161,8 +161,8 @@ def dots(html, metric):
 
 def test_the_block_draws_a_circle_per_zone_and_choice_and_names_the_rest(conn):
     html = zone_map.render(payload(conn)).replace("\u00a0", " ")
-    assert dots(html, "time") == [("30.00", "20.00", "48", "Ashen&lt;vale: 6 min 40 s"), ("70.00", "70.00", "30", "Durotar: 1 min 40 s")]
-    assert dots(html, "herb") == [("30.00", "20.00", "48", "Ashen&lt;vale: Herbs 9")]
+    assert dots(html, "time") == [("30.00", "20.00", "28", "Ashen&lt;vale: 6 min 40 s"), ("70.00", "70.00", "19", "Durotar: 1 min 40 s")]
+    assert dots(html, "herb") == [("30.00", "20.00", "28", "Ashen&lt;vale: Herbs 9")]
     assert 'id="mapm_time" checked' in html and 'id="mapm_herb"' in html and 'id="mapm_mine"' not in html
     assert '<img data-map="1414" alt="">' in html and "Kali&lt;mdor" in html and "aspect-ratio: 12 / 8" in html
     assert "Not on the map: Travel 1 min 0 s" in html and "<vale" not in html and "src=" not in html
@@ -437,3 +437,16 @@ def test_the_page_shows_the_list_only_with_the_flights():
     text = (__import__("pathlib").Path(page_payload.__file__).parent.parent / "template.html").read_text(encoding="utf-8")
     assert "#mapRoutes { display: none;" in text
     assert "#mapm_flights:checked ~ #mapWrap #mapRoutes, #mapm_both:checked ~ #mapWrap #mapRoutes { display: block; }" in text
+
+
+def test_the_map_colors_by_rates_and_leaves_bank_characters_out_of_them(conn):
+    record = {"key": "B-", "start": 9000, "stop": 9900, "zones": {"m2": {"time": 900, "afk": 0, "levels": 0.5, "gained": 300000, "kills": 60}}}
+    importer.import_sessions(conn, {"version": 1, "sessions": {1: record}})
+    data = payload(conn)
+    html = zone_map.render(data).replace("\u00a0", " ")
+    assert 'id="mapm_levelh"' in html and 'id="mapm_goldh"' in html and 'id="mapm_killsh"' in html
+    assert [d[3] for d in dots(html, "levelh")] == ["Durotar: Level %/h 200.0"]
+    assert [d[3] for d in dots(html, "goldh")] == ["Durotar: Gold/h 120.00"]
+    data["bank"] = ["B-"]
+    banked = zone_map.render(data)
+    assert 'id="mapm_levelh"' not in banked and 'id="mapm_time"' in banked

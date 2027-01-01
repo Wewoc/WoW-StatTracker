@@ -8,6 +8,7 @@ StatTracker reads the **game statistics** of your World of Warcraft characters t
 
 - Windows program with its own window: the stats page is shown inside it, there is no browser to set up; English and German interface, six colour schemes
 - **Top 5**: five tiles at the top of the page, each one value you chose (a statistic, summed up for all characters, a class, a race, a faction, a realm or one character)
+- **Personal goals**: a list below the Top 5 with what you reached of a target (a statistic, played time, a level or your gold), in percent, and when you will probably get there
 - Rates per hour played (kills, deaths, gold) for each character and as a total; if a number cannot be worked out, the page says why
 - **Added lately**: what each character gained since an earlier scan (creatures killed, killing blows, deaths, gold, levels), with the value per hour of play
 - **Sessions**: per character the number of play sessions, their average and total duration and the latest one with its change of gold (recorded by the addon, 0.3.0 and later)
@@ -34,6 +35,7 @@ StatTracker reads the **game statistics** of your World of Warcraft characters t
 - [Movement map](#movement-map)
 - [The window](#the-window)
 - [Top 5](#top-5)
+- [Personal goals](#personal-goals)
 - [Characters](#characters)
 - [AI chat (local model)](#ai-chat-local-model)
 - [Live window in game](#live-window-in-game)
@@ -85,6 +87,8 @@ The slots show the item pictures of the game when StatTracker has them. While re
 
 The addon records in which zone you are and what you take out of the loot window when you gather: herbs, ore, leather, fish and disenchanted materials (wood is not counted; chests and the normal loot of creatures do not count). The stats page shows it for the ticked characters in two blocks. **Zones** is a table per zone: time, the AFK time in it and the number of items per kind, with the items themselves one click further. **Map** shows the continents in grey with the visited zones colored by time or by one kind of gathering; the figure appears when the pointer rests on a zone. *Flights* and *Time + flights* draw your flight routes as lines, thicker the more often you flew them; the choice appears once there are flights. Beside the map a list then names each route (start → destination, names from addon 0.6.2) with the number of flights; a click shows only that line. Cities have no outline of their own and are shown as a dot. The time includes questing and standing around, so an amount per hour is not a pure farming rate.
 
+With sessions that recorded them (experience per session from addon 0.6.4), **Zones** has three views: **Gathering** (as above), **Leveling** (time, level range, experience per hour, level percent per hour, quests) and **Yield** (gold and kills per hour, deaths). A rate is worked out only over the time in which the value was counted, without the time away from the keyboard, and only from 10 minutes on; otherwise the table shows a dash. From addon 0.6.5 on, gold per zone counts what came in while no vendor, mail, auction house, trade or bank window was open; data recorded by addon 0.6.4 still contain everything received. **Map** can color the zones by level percent per hour, gold per hour and kills per hour as well. Bank characters (see *Characters*) are left out of Leveling, Yield and these rates.
+
 ![The Map block: two continents in grey, the visited zones colored from yellow to red by the time spent there, with flight routes as blue lines. Invented demo data.](../images/map-en.png)
 
 ![The Zones block: per zone the time, the AFK time and the number of herbs, ore, leather and fish. Invented demo data.](../images/zones-en.png)
@@ -95,6 +99,8 @@ The map is drawn from your own WoW installation: while reading the data StatTrac
 
 From addon 0.6.1 on the addon notes once a second where you are while you move, and how: on foot, swimming, on a mount, flying or in a druid's form. It counts the seconds per spot of the zone, not the order, so this is a heat map and not a route. Standing still, flight paths, instances, vehicles and the time as a ghost are not counted as movement. Switch it off with `/statmoves off` (or the check box in the game's options); `/statmoves reset` deletes what was recorded.
 
+From addon 0.6.5 on the addon also notes for each spot how long you stayed there (standing included, not while away from the keyboard), how much of that you were in combat, deaths, experience and gold received. Gold received while a vendor, the mail, the auction house, a trade or a bank is open is not assigned to a spot. The same switch and reset apply. On a zone page of the movement map, **Colored by** shows movement, stay, combat, experience, gold earned or deaths (only what there is data for), and the pointer on a spot names its values; where a field of 10 × 10 spots has at least 5 minutes of stay, also experience and gold per hour around there, without bank characters. The addon window does not show these values.
+
 From addon 0.6.3 on, a zone page also shows your whole **time in the zone** since the movement is recorded, and how much of it you were moving, in combat, dead, resting, in a group or away from the keyboard. These lines overlap and do not add up. On the continent, the time of the flights counts to **Mounts and more** (flights made from then on).
 
 In the program the block **Map** has the link *Open the movement map*. There you choose the continent and click a zone; the zone is shown as the minimap of the game (Kalimdor and the Eastern Kingdoms, else as the painted map), with mouse wheel zoom. Next to the map stand the time on the move and the share of each way of moving; mounts and travel forms are summed up as **Mounts and more**, and a click on a line shows only that way. In game, the map window of the addon offers **Movement** for the character you play, and a click on a zone shows it large.
@@ -103,7 +109,7 @@ The pages lie in the folder `stats_map` next to the stats page (`stats_<version>
 
 ## The window
 
-The window has four tabs. **Settings** holds the game folder, game version and account, the options (game versions, update check, item pictures, the *Design*), the buttons and the log. **Page** shows the stats page inside the window; *Reload* reads the file again, and *Open in browser* opens a **snapshot** of what the window shows now - the ticked characters, filters, sorting, grouping and added statistics - as the file `stats_snapshot.html` next to the stats page (it is written again at every click). In the browser the controls of the snapshot are locked, because a page there has no connection to the program: it is a state, not a live copy. **Top 5** sets the tiles (below). **Characters** leaves characters out or deletes them (below).
+The window has these tabs. **Settings** holds the game folder, game version and account, the options (game versions, update check, item pictures, the *Design*), the buttons and the log. **Page** shows the stats page inside the window; *Reload* reads the file again, and *Open in browser* opens a **snapshot** of what the window shows now - the ticked characters, filters, sorting, grouping and added statistics - as the file `stats_snapshot.html` next to the stats page (it is written again at every click). In the browser the controls of the snapshot are locked, because a page there has no connection to the program: it is a state, not a live copy. **Top 5** sets the tiles and **Goals** your personal goals (both below). **Characters** leaves characters out or deletes them (below).
 
 ![The program window, Settings tab: game folder and account, the options, the Addon group (game version, install, uninstall), the actions and the log.](../images/app-en.png)
 
@@ -117,6 +123,16 @@ Set them in the **Top 5** tab: type a part of the name of a statistic and pick i
 
 ![The Top 5 tab: five rows with statistic, function, scope and choice, and the button to save and write the page again.](../images/top5-en.png)
 
+## Personal goals
+
+Set a target in the **Goals** tab: the kind (a statistic, played time, level or the gold you own), for one character, all characters together or all characters of one faction (the warband bank counts only for all together), the target number (gold in gold, played time in hours) and the number of days the forecast looks back (30 by default). *Add goal* saves it and writes the page of that game version again; mark a goal and press *Remove the marked goal* to take it out. There is no limit on the number of goals, and every game version has its own.
+
+The page lists them below the Top 5: what is reached of the target and in percent, what was added in the period, and about how many days or weeks are still missing at that pace. The pace is counted per calendar day, so a break in playing makes the estimate longer. Without growth, or with less than a day of history, the page says so instead of guessing. A level goal of all characters is about the highest one.
+
+- **Gold** is the money at the end of the newest play session of each character, plus the warband bank (Retail, from addon 0.6.6 on) for all characters together. A character without recorded sessions is not counted. An emptied warband bank is noted if the session in which you empty it had read an amount before and lasts at least a minute; otherwise the last amount is still counted.
+- **Level goals in WoW Forever** (up to level 60) are calculated in experience, because a level near the end costs many times one near the start. The table of experience per level is part of the program and may need an update after a game patch. In Retail levels are counted as equal.
+
+
 ## Characters
 
 The **Characters** tab has a block for every enabled game version (choose the version at the top); a version without data shows a note instead.
@@ -124,6 +140,8 @@ The **Characters** tab has a block for every enabled game version (choose the ve
 **Ignore** keeps characters off the outputs and loses nothing: the database and the addon keep every scan, and the rules are applied again each time the page, the history pages or the Excel file are made. In the form pick a *type* (class, race, faction, realm, one character, or *level under* a number), the *value* from the list and for which outputs it counts (*Page*, which includes the history pages, and/or *Excel*), then *Add to the list*. The list shows each rule with its targets and how many characters it hits; "unknown" is a value too (characters scanned before class and race were recorded). Several rules work together: a character is left out as soon as one of them hits it. For a level the newest scan counts, so a character that reaches the level appears with its whole history. Changes are a draft ("Changed, not applied yet") until you press *Apply*, which saves the list in the settings and writes the page and the history pages of that game version again (the history page of a character that is left out is deleted and made again when the rule goes). The pages of the other game versions follow at the next read and the Excel file at the next export. Every game version has its own list.
 
 **Delete** removes a character from the database of a game version for good, for example one you deleted in game. Pick the character, add it to the delete list and press *Apply*: a question names the characters, and with *No* nothing happens. With *Yes* StatTracker first copies the database into `data/backups/delete/`, then deletes all scans, equipment and reputation of those characters in one step (all or nothing) and writes the pages again. The deleted characters go on a **blacklist**, shown below the list: the addon keeps a character in its file even after you delete it in game, so without the blacklist the next read would bring it back. If you take an entry off the blacklist (tick it, *Remove ticked from the blacklist*), the next read takes that character in again as far as the file still holds it; an entry for a character you deleted in game can simply stay. To undo a deleting afterwards, restore the copy as described under "Where is my data?".
+
+**Bank characters** marks the characters that only hold gold and goods. Pick one and press *Mark as bank character*; the list is saved at once and the page is written again. A bank character stays on the page; only where zones are compared (Leveling, Yield, the rates on the maps) it is not counted.
 
 ## AI chat (local model)
 
@@ -155,7 +173,7 @@ Characters that the *Characters* tab keeps off the page are not shown here eithe
 
 ## Live window in game
 
-The addon alone, without the program, shows a small **live window** for the character you are playing. Install the addon (step 4 of the quick start); nothing else is needed. `/statlive` shows or hides the window (it can be put in a macro on a key), `/statlive text` prints the values in the chat, `/statlive watch` follows every change, and `/statlive lock` keeps the window from being dragged by mistake (`/statlive unlock` releases it).
+The addon alone, without the program, shows a small **live window** for the character you are playing. Install the addon (step 4 of the quick start); nothing else is needed. `/statlive` shows or hides the window (it can be put in a macro on a key), `/statlive text` prints the values in the chat, `/statlive watch` follows every change, and `/statlive lock` keeps the window from being dragged by mistake (`/statlive unlock` releases it). The padlock beside the close button does the same.
 
 ![Illustration of the live window: since when the character is tracked, five statistics with the change since login, session gold, played time, rates per hour, experience per hour, the current zone, what was gathered and the buttons Details and Map. Invented demo values; this is drawn from the texts of the addon, not a screenshot of the game, and the look in the game differs.](../images/live-en.png)
 

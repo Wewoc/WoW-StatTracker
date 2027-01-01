@@ -9,6 +9,9 @@
 --   version = 1, source = "<time>-<number>"   made once and again after a reset: the program adds up different sources
 --   off = true or nil                          recording switched off
 --   chars = { ["Name-Realm"] = { ["m<uiMapID>:<GRID>x<rows>"] = { [way] = "column,row,seconds;..." } } }
+--   spots = the same shape for what happened in a cell, never mixed with the ways of moving: "stay" (seconds there, standing or moving, not
+--     while away from the keyboard), "combat" (seconds of those in a fight), "deaths" (number), "xp" (experience), "gold" (copper received,
+--     but not while a vendor, the mail, the auction house, a trade or a bank is open: that gold was not earned at this place)
 --     GRID cells across the zone map, rows down (about square cells); column and row from 0.
 --     way: "foot", "swim", "mount", "fly" (a flying mount, or in the air without one), "form<id>" (GetShapeshiftFormID, only the forms of
 --     movement in FORMS), "cheetah", "pack" (buffs)
@@ -22,6 +25,7 @@
 --     is a teleport and does not count; after a loading screen the first reading only says where the character is;
 --   * not counted: a flight path (also not the seconds between the lost control and its flag), a vehicle, an instance, dead or ghost;
 --     ships and zeppelins cannot be told apart and count;
+--   * spots follow the same limits and are not counted during a loading screen; a death counts although the character is dead then;
 --   * what the client keeps secret (buffs in a fight) does not change the way: the last one that could be read is kept, else "foot";
 --   * only finite numbers are saved; nothing is read from the game at the logout; a version of a newer addon is not touched.
 
@@ -43,7 +47,8 @@ local BUFFS = { [5118] = "cheetah", [13159] = "pack" }
 
 local ready, frozen, ticking = false, false, false
 local cells = {}                                -- [key][zone][way] = { [row * GRID + column] = seconds }
-local dirty = {}                                -- [counters] = { key, zone, way }: changed since they were written
+local spots = {}                                -- as cells, for what happened in a cell
+local dirty = {}                                -- [counters] = { key, zone, way, root }: changed since they were written
 local last = nil                                -- { map, x, y }: the reading before
 local lastWay = nil                             -- the last way of moving that could be read
 local lost = nil                                -- { at, held = { { key, zone, way, cell } } }: the control was lost, a flight may begin
@@ -51,6 +56,17 @@ local since = 0                                 -- readings since the counters w
 local current = nil                             -- the zone of the reading before, "m<id>"
 local looked = {}                               -- [zone] = true: its picture was asked in this login
 local revision = 0                              -- grows with every change of the counters, for the map window
+local open = {}                                 -- [window] = true: a window is open in which gold only changes hands
+
+local WINDOWS = {                               -- event = { window, true when it opens }
+    MERCHANT_SHOW = { "merchant", true }, MERCHANT_CLOSED = { "merchant" },
+    MAIL_SHOW = { "mail", true }, MAIL_CLOSED = { "mail" },
+    AUCTION_HOUSE_SHOW = { "auction", true }, AUCTION_HOUSE_CLOSED = { "auction" },
+    TRADE_SHOW = { "trade", true }, TRADE_CLOSED = { "trade" },
+    BANKFRAME_OPENED = { "bank", true }, BANKFRAME_CLOSED = { "bank" },
+    GUILDBANKFRAME_OPENED = { "guild", true }, GUILDBANKFRAME_CLOSED = { "guild" },
+    PLAYER_INTERACTION_MANAGER_FRAME_SHOW = { "guild", true }, PLAYER_INTERACTION_MANAGER_FRAME_HIDE = { "guild" },
+}
 
 local function Have(fn) return type(fn) == "function" end
 local function Finite(x) return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge end
@@ -95,19 +111,21 @@ local function InitSaved()
     db.version = VERSION
     if type(db.source) ~= "string" then db.source = NewSource() end
     if type(db.chars) ~= "table" then db.chars = {} end
+    if type(db.spots) ~= "table" then db.spots = {} end
     if type(db.art) ~= "table" then db.art = {} end
     ready = true
 end
 
-local function Counters(key, zone, way)         -- the counters in memory, read from the saved text at the first use
-    local char = cells[key]
-    if not char then char = {}; cells[key] = char end
+local function Counters(key, zone, way, root)   -- the counters in memory, read from the saved text at the first use; root: "chars" or "spots"
+    local memory = root == "spots" and spots or cells
+    local char = memory[key]
+    if not char then char = {}; memory[key] = char end
     local place = char[zone]
     if not place then place = {}; char[zone] = place end
     local counters = place[way]
     if counters then return counters end
     counters = {}
-    local saved = StatTrackerMoves.chars[key]
+    local saved = StatTrackerMoves[root or "chars"][key]
     local text = type(saved) == "table" and type(saved[zone]) == "table" and saved[zone][way] or nil
     if type(text) == "string" then
         for column, row, seconds in text:gmatch("(%d+),(%d+),(%d+)") do
@@ -122,7 +140,13 @@ local function Add(key, zone, way, cell)
     local counters = Counters(key, zone, way)
     counters[cell] = (counters[cell] or 0) + TICK
     revision = revision + 1
-    dirty[counters] = { key, zone, way }
+    dirty[counters] = { key, zone, way, "chars" }
+end
+
+local function Mark(key, zone, what, cell, amount)     -- a spot; the map window of the movement does not change with it
+    local counters = Counters(key, zone, what, "spots")
+    counters[cell] = (counters[cell] or 0) + amount
+    dirty[counters] = { key, zone, what, "spots" }
 end
 
 local function Write()                          -- the changed counters into the saved variable; asks the game nothing
@@ -135,7 +159,7 @@ local function Write()                          -- the changed counters into the
             end
         end
         local key, zone, way = at[1], at[2], at[3]
-        local chars = StatTrackerMoves.chars
+        local chars = StatTrackerMoves[at[4]]
         if type(chars[key]) ~= "table" then chars[key] = {} end
         if type(chars[key][zone]) ~= "table" then chars[key][zone] = {} end
         chars[key][zone][way] = table.concat(parts, ";")
@@ -259,10 +283,10 @@ end
 
 -- ---------------------------------------------------------------------------------------------------- the reading
 
-local function Here()                           -- key, zone ("m<id>"), map, x, y of a character that can be counted; or nil
+local function Here(dying)                      -- key, zone ("m<id>"), map, x, y of a character that can be counted; or nil
     local live = ns.Live
     if type(live) ~= "table" or live.frozen or not Have(live.CharKey) then return nil end
-    if Is(UnitInVehicle, "player") or Is(UnitIsDeadOrGhost, "player") or Is(IsInInstance) then return nil end
+    if Is(UnitInVehicle, "player") or (not dying and Is(UnitIsDeadOrGhost, "player")) or Is(IsInInstance) then return nil end
     local gather = ns.Gather
     if type(gather) ~= "table" or not Have(gather.Zone) or type(C_Map) ~= "table" then return nil end
     local zone = gather.Zone()
@@ -275,6 +299,30 @@ local function Here()                           -- key, zone ("m<id>"), map, x, 
     if type(key) ~= "string" then return nil end
     return key, zone, map, at.x, at.y
 end
+
+local function CellOf(art, x, y)                -- the number of the cell and the rows of the grid of this zone map
+    local rows = math.max(1, math.floor(GRID * art.height / art.width + 0.5))
+    return math.min(rows - 1, math.floor(y * rows)) * GRID + math.min(GRID - 1, math.floor(x * GRID)), rows
+end
+
+local function Loading() return type(ns.Live) == "table" and ns.Live.away == true end
+
+-- Something that happened where the character is now: counted in that cell. Nothing when the place cannot be counted.
+local function Spot(what, amount)
+    if not ready or frozen or StatTrackerMoves.off or Loading() or not Finite(amount) or amount <= 0 or Is(UnitOnTaxi, "player") then return end
+    if what == "gold" and next(open) then return end
+    local key, zone, map, x, y = Here(what == "deaths")
+    if not key then return end
+    local art = Art(map, zone)
+    if not art then return end
+    local cell, rows = CellOf(art, x, y)
+    Mark(key, string.format("%s:%dx%d", zone, GRID, rows), what, cell, math.floor(amount))
+end
+
+function Moves.Spot(what, amount) pcall(Spot, what, amount) end
+
+-- true while a window is open in which gold only changes hands (also for the zone counters, through StatTrackerLive.lua)
+function Moves.Trading() return next(open) ~= nil end
 
 local function Sample()
     if not ready or frozen or StatTrackerMoves.off then
@@ -305,7 +353,12 @@ local function Sample()
         last = nil
         return
     end
-    local rows = math.max(1, math.floor(GRID * art.height / art.width + 0.5))
+    local cell, rows = CellOf(art, x, y)
+    local place = string.format("%s:%dx%d", zone, GRID, rows)
+    if not Loading() and not Is(UnitIsAFK, "player") then
+        Mark(key, place, "stay", cell, TICK)
+        if Is(UnitAffectingCombat, "player") then Mark(key, place, "combat", cell, TICK) end
+    end
     local way = Way()
     lastWay = way
     local before = last
@@ -314,8 +367,6 @@ local function Sample()
     local across, down = math.abs(x - before.x) * GRID, math.abs(y - before.y) * rows
     if across < 0.001 and down < 0.001 then return end
     if not FAST[way] and (across > JUMP or down > JUMP) then return end
-    local cell = math.min(rows - 1, math.floor(y * rows)) * GRID + math.min(GRID - 1, math.floor(x * GRID))
-    local place = string.format("%s:%dx%d", zone, GRID, rows)
     if lost then
         lost.held[#lost.held + 1] = { key, place, way, cell }
     else
@@ -399,8 +450,8 @@ local function Command(text)
                "Delete all recorded movement: /statmoves reset confirm"))
         return
     elseif word == "reset confirm" then
-        db.source, db.chars, db.art = NewSource(), {}, {}
-        cells, dirty, looked, last, lost, current = {}, {}, {}, nil, nil, nil
+        db.source, db.chars, db.spots, db.art = NewSource(), {}, {}, {}
+        cells, spots, dirty, looked, last, lost, current = {}, {}, {}, {}, nil, nil, nil
         revision = revision + 1
         Say(Tr("Bewegungen geloescht.", "Movement deleted."))
         return
@@ -426,9 +477,10 @@ end
 if Have(CreateFrame) then
     local frame = CreateFrame("Frame")
     for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT",
-                             "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
+                             "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_DEAD" }) do
         pcall(frame.RegisterEvent, frame, event)
     end
+    for event in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, event) end      -- an event the client does not know is left out
     frame:SetScript("OnEvent", function(self, event, arg1)
         if event == "ADDON_LOADED" then
             if arg1 ~= ADDON then return end
@@ -436,9 +488,19 @@ if Have(CreateFrame) then
             self:UnregisterEvent("ADDON_LOADED")
         elseif not ready then
             return
+        elseif WINDOWS[event] then
+            local window = WINDOWS[event]
+            -- the manager of interactions opens many windows; only the guild bank is one of ours
+            if event:find("^PLAYER_INTERACTION") then
+                local kinds = type(Enum) == "table" and Enum.PlayerInteractionType or nil
+                if not kinds or arg1 ~= kinds.GuildBanker then return end
+            end
+            open[window[1]] = window[2]
         elseif event == "PLAYER_ENTERING_WORLD" then
-            last = nil
+            last, open = nil, {}
             pcall(Start)
+        elseif event == "PLAYER_DEAD" then
+            Moves.Spot("deaths", 1)
         elseif event == "PLAYER_CONTROL_LOST" then
             if not lost then lost = { at = time(), held = {} } end
         elseif event == "PLAYER_CONTROL_GAINED" then

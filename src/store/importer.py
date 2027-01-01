@@ -331,7 +331,8 @@ def key_aliases(conn, db, skip=()):
 
 def folded_keys(conn, aliases):
     """The part of `aliases` ({old key: key}) whose old key still has scans, sessions or movement in the database: what fold_chars would change."""
-    present = {key for (key,) in conn.execute("SELECT char_key FROM scans UNION SELECT char_key FROM sessions UNION SELECT char_key FROM movement")}
+    present = {key for (key,) in conn.execute("SELECT char_key FROM scans UNION SELECT char_key FROM sessions UNION SELECT char_key FROM movement "
+                                          "UNION SELECT char_key FROM movement_spots")}
     return {old: key for old, key in (aliases or {}).items() if old in present}
 
 
@@ -366,7 +367,8 @@ def fold_chars(conn, aliases):
                 conn.execute(f"DELETE FROM {table} WHERE scan_id IN (SELECT scan_id FROM scans WHERE char_key = ?)", (old,))
             dropped += conn.execute("DELETE FROM scans WHERE char_key = ?", (old,)).rowcount
             _fold_sessions(conn, old, key)
-            conn.execute("UPDATE movement SET char_key = ? WHERE char_key = ?", (key, old))     # file_key stays: a later import finds the row again
+            for table in ("movement", "movement_spots"):                                       # file_key stays: a later import finds the row again
+                conn.execute(f"UPDATE {table} SET char_key = ? WHERE char_key = ?", (key, old))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -391,7 +393,8 @@ def delete_chars(conn, keys):
             for table in SESSION_DETAILS:
                 conn.execute(f"DELETE FROM {table} WHERE session_id IN (SELECT session_id FROM sessions WHERE char_key = ?)", (key,))
             conn.execute("DELETE FROM sessions WHERE char_key = ?", (key,))
-            conn.execute("DELETE FROM movement WHERE char_key = ?", (key,))     # the pictures of the zones stay: they belong to no character
+            for table in ("movement", "movement_spots"):                        # the pictures of the zones stay: they belong to no character
+                conn.execute(f"DELETE FROM {table} WHERE char_key = ?", (key,))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -406,10 +409,13 @@ def delete_chars(conn, keys):
 SESSIONS_VERSION = 1
 INT_LIMIT = 2 ** 63 - 1                                 # what a SQLite INTEGER holds (a bigger number from a file must not stop the import)
 SESSION_COLUMNS = ("stopped_at", "sampled_at", "afk_seconds", "played_total", "played_estimate",
-                   "money_start", "money_stop", "money_gained", "money_spent")
+                   "money_start", "money_stop", "money_gained", "money_spent",
+                   "xp_gained", "xp_levels", "level_start", "level_stop",
+                   "warband", "level_progress")
 # what hangs on a session, one row per entry: table -> its columns after session_id (the key in read_session's result is the table without "session_")
 SESSION_DETAILS = {"session_stats": ("stat_id", "start_value", "stop_value"),
-                   "session_zones": ("zone", "seconds", "afk_seconds", "combat_seconds", "dead_seconds", "rested_seconds", "group_seconds"),
+                   "session_zones": ("zone", "seconds", "afk_seconds", "combat_seconds", "dead_seconds", "rested_seconds", "group_seconds",
+                                     "xp", "levels", "gained", "spent", "deaths", "quests", "kills", "blows", "level_min", "level_max"),
                    "session_gather": ("zone", "kind", "nodes"),
                    "session_gather_items": ("zone", "kind", "item_id", "count"),
                    "session_flights": ("route", "count", "seconds")}
@@ -452,6 +458,9 @@ def _id(value):
 
 
 ZONE_TIMES = ("afk", "combat", "dead", "rested", "group")   # the optional times of a zone, in the order of their columns in session_zones
+# what was counted in a zone, in the order of their columns after the times: the addon's word and how it is checked
+ZONE_COUNTS = (("xp", _session_int), ("levels", _session_real), ("gained", _session_int), ("spent", _session_int), ("deaths", _session_int),
+               ("quests", _session_int), ("kills", _session_int), ("blows", _session_int), ("levelMin", _session_int), ("levelMax", _session_int))
 
 
 def _read_zones(zones):
@@ -469,7 +478,9 @@ def _read_zones(zones):
             continue
         extra = [_session_real(entry.get(field)) for field in ZONE_TIMES]
         parts += sum(value is None and entry.get(field) is not None for field, value in zip(ZONE_TIMES, extra))
-        times.append((zone, seconds, *extra))
+        counts = [None if entry.get(field) is None else check(entry.get(field)) for field, check in ZONE_COUNTS]
+        parts += sum(value is None and entry.get(field) is not None for (field, _check), value in zip(ZONE_COUNTS, counts))
+        times.append((zone, seconds, *extra, *counts))
         kinds = entry.get("gather")
         if kinds is None:
             continue
@@ -552,6 +563,12 @@ def read_session(record):
             continue
         found.append((stat_id, *values))
     found.sort()
+    xp = record.get("xp")
+    if xp is not None and not isinstance(xp, dict):
+        parts += 1
+    xp = xp if isinstance(xp, dict) else {}
+    experience = {"xp_gained": take(xp.get("gained"), _session_int), "xp_levels": take(xp.get("levels"), _session_real),
+                  "level_start": take(xp.get("startLevel"), _session_int), "level_stop": take(xp.get("stopLevel"), _session_int)}
     zones, gather, items, bad = _read_zones(record.get("zones"))
     flights, unusable = _read_flights(record.get("flights"), record.get("flightTimes"))
     parts += bad + unusable
@@ -559,7 +576,8 @@ def read_session(record):
             "afk_seconds": take(record.get("afk"), _session_real), "played_total": take(record.get("playedTotal"), _session_real),
             "played_estimate": None if not isinstance(estimate, bool) else int(estimate),
             "money_start": amounts["start"], "money_stop": amounts["stop"], "money_gained": amounts["gained"],
-            "money_spent": amounts["spent"], "stats": found, "zones": zones, "gather": gather, "gather_items": items, "flights": flights}, parts
+            "money_spent": amounts["spent"], **experience, "warband": take(record.get("warband"), _session_int),
+            "level_progress": take(xp.get("progress"), _session_real), "stats": found, "zones": zones, "gather": gather, "gather_items": items, "flights": flights}, parts
 
 
 def _put_session_details(conn, session_id, session):
@@ -808,15 +826,16 @@ def _cells_text(cells):
     return ";".join(f"{column},{row},{seconds}" for (column, row), seconds in sorted(cells.items(), key=lambda kv: (kv[0][1], kv[0][0])))
 
 
-def _store_movement(conn, row, cells):
+def _store_movement(conn, row, cells, table="movement", column="way"):
     """Stores one way of one zone: `row` = (source, file_key, char_key, zone, grid, rows, way). Within one recording the seconds of a cell only
-    grow, so the larger value of the stored and the new one stays: an older file never takes anything away."""
+    grow, so the larger value of the stored and the new one stays: an older file never takes anything away. The same holds for the spots
+    (table movement_spots, column what)."""
     source, file_key, char_key, zone, grid, rows, way = row
     where = (source, file_key, zone, grid, rows, way)
-    found = conn.execute("SELECT char_key, cells FROM movement WHERE source = ? AND file_key = ? AND zone = ? AND grid = ? AND rows = ? AND way = ?",
+    found = conn.execute(f"SELECT char_key, cells FROM {table} WHERE source = ? AND file_key = ? AND zone = ? AND grid = ? AND rows = ? AND {column} = ?",
                          where).fetchone()
     if found is None:
-        conn.execute("INSERT INTO movement(source, file_key, char_key, zone, grid, rows, way, cells) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+        conn.execute(f"INSERT INTO {table}(source, file_key, char_key, zone, grid, rows, {column}, cells) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                      (*row, _cells_text(cells)))
         return "new"
     stored = _read_cells(found[1], grid, rows) or {}
@@ -825,7 +844,7 @@ def _store_movement(conn, row, cells):
         merged[cell] = max(seconds, merged.get(cell, 0))
     if merged == stored and found[0] == char_key:
         return "unchanged"
-    conn.execute("UPDATE movement SET char_key = ?, cells = ? WHERE source = ? AND file_key = ? AND zone = ? AND grid = ? AND rows = ? AND way = ?",
+    conn.execute(f"UPDATE {table} SET char_key = ?, cells = ? WHERE source = ? AND file_key = ? AND zone = ? AND grid = ? AND rows = ? AND {column} = ?",
                  (char_key, _cells_text(merged), *where))
     return "updated"
 
@@ -896,6 +915,41 @@ def _store_zone_art(conn, pictures):
     return bad
 
 
+def _store_spots(conn, source, spots, known, skip, aliases):
+    """Stores StatTrackerMoves.spots (what happened in a cell) like the ways of moving; returns (unusable entries, keys without a scan). They are
+    not counted in the rows of movement the result reports."""
+    if spots is None:
+        return 0, set()
+    if not isinstance(spots, dict):
+        return 1, set()
+    bad, unknown = 0, set()
+    for file_key, zones in spots.items():
+        if not isinstance(file_key, str) or not file_key.strip() or not isinstance(zones, dict):
+            bad += 1
+            continue
+        key = aliases.get(file_key, file_key)
+        if key in skip or file_key in skip:
+            continue
+        if key not in known:
+            unknown.add(key)
+            continue
+        for name, kinds in zones.items():
+            match = MOVES_ZONE.fullmatch(name) if isinstance(name, str) else None
+            grid, rows = (int(match[2]), int(match[3])) if match else (0, 0)
+            if not match or not 0 < grid <= GRID_LIMIT or not 0 < rows <= GRID_LIMIT or not isinstance(kinds, dict):
+                bad += 1
+                continue
+            for what, text in kinds.items():
+                if text == "":
+                    continue
+                cells = _read_cells(text, grid, rows)
+                if not isinstance(what, str) or not MOVES_WAY.fullmatch(what) or cells is None:
+                    bad += 1
+                    continue
+                _store_movement(conn, (source, file_key, key, match[1], grid, rows, what), cells, "movement_spots", "what")
+    return bad, unknown
+
+
 def import_moves(conn, variable, skip=(), aliases=None):
     """Stores the movement of the parsed variable StatTrackerMoves (None when the file has none) and returns a MovesResult. `skip`: the keys of
     the characters that were deleted on purpose; `aliases` ({old key: key}, from key_aliases): the movement of an old key belongs to the key it
@@ -944,6 +998,8 @@ def import_moves(conn, variable, skip=(), aliases=None):
                         skipped += 1
                         continue
                     counts[_store_movement(conn, (source, file_key, key, match[1], grid, rows, way), cells)] += 1
+        bad, missing = _store_spots(conn, source, variable.get("spots"), known, skip, aliases)
+        skipped, unknown = skipped + bad, unknown | missing
         skipped += _store_zone_art(conn, variable.get("art"))
         conn.commit()
     except sqlite3.Error as exc:

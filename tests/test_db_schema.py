@@ -186,12 +186,13 @@ V8_TABLES = ["zone_areas"]
 V9_TABLES = ["flight_routes", "session_flights"]
 V10_TABLES = ["movement", "movement_art", "movement_layers"]
 V11_TABLES = ["movement_world"]
+V14_TABLES = ["movement_spots"]
 
 
 def test_a_new_database_has_the_tables_of_schema_3_and_5_to_11(tmp_path):
     db_schema.init_db(tmp_path / "new.db").close()
     assert sorted(layout(tmp_path / "new.db")) == sorted(["scans", "stat_defs", "stat_values", *NEW_TABLES, *V5_TABLES, *V6_TABLES, *V7_TABLES, *V8_TABLES, *V9_TABLES,
-                                                          *V10_TABLES + V11_TABLES])
+                                                          *V10_TABLES + V11_TABLES, *V14_TABLES])
 
 
 def make_v4(path, monkeypatch):
@@ -443,7 +444,8 @@ def test_schema_5_gets_the_zone_tables_empty_and_the_sessions_stay(tmp_path, mon
     db_schema.init_db(db).close()
     assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db")
     conn = sqlite3.connect(db)
-    assert [conn.execute(f"SELECT * FROM {t}").fetchall() for t in ("scans", "sessions", "session_stats")] == before and all(before)
+    after = [conn.execute(f"SELECT * FROM {t}").fetchall() for t in ("scans", "sessions", "session_stats")]
+    assert [[row[:len(old[0])] for row in new] for new, old in zip(after, before)] == before and all(before)      # later columns are added
     assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V6_TABLES] == [0] * len(V6_TABLES)
     conn.close()
     (copy,) = migration_copies(tmp_path)
@@ -530,7 +532,7 @@ def test_schema_8_gets_the_tables_of_the_flights_empty_and_everything_else_stays
     db_schema.init_db(db).close()
     assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db") and rows(db) == before
     conn = sqlite3.connect(db)
-    assert conn.execute("SELECT * FROM session_zones").fetchall() == [(1, "taxi", 60, 0, None, None, None, None)]
+    assert [row[:8] for row in conn.execute("SELECT * FROM session_zones")] == [(1, "taxi", 60, 0, None, None, None, None)]
     assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in V9_TABLES] == [0, 0]
     conn.close()
     (copy,) = migration_copies(tmp_path)
@@ -628,8 +630,8 @@ def test_schema_12_gets_the_times_of_a_zone_empty_and_every_zone_stays(tmp_path,
     db = make_v12(tmp_path, monkeypatch)
     db_schema.init_db(db).close()
     assert version(db) == SCHEMA_VERSION and layout(db) == layout(tmp_path / "new.db")
-    assert [c for c, _t in columns(db, "session_zones")][-4:] == ZONE_STATE_COLUMNS
-    assert zone_rows(db) == [(1, "m1425", 60, 5, None, None, None, None)]     # not known is NULL, never 0
+    assert [c for c, _t in columns(db, "session_zones")][4:8] == ZONE_STATE_COLUMNS
+    assert [row[:8] for row in zone_rows(db)] == [(1, "m1425", 60, 5, None, None, None, None)]     # not known is NULL, never 0
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT * FROM session_flights").fetchall() == [(1, "1414:1,1:2,2", 3, None)]
     conn.close()

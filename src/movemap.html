@@ -56,6 +56,8 @@
   .shares tr button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; }
   .shares tr button:hover { text-decoration: underline; }
   .shares tr.on button { color: var(--gold); }
+  #tip { position: absolute; z-index: 2; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+         padding: 6px 8px; font-size: .8rem; white-space: pre; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -66,6 +68,7 @@
   <label id="continentLabel"><span></span> <select id="continent"></select></label>
   <label><span id="charText"></span> <select id="char"></select></label>
   <label><span id="wayText"></span> <select id="way"></select></label>
+  <label id="showLabel" hidden><span id="showText"></span> <select id="show"></select></label>
   <span><span id="strengthText"></span> <button type="button" data-s="1">1</button> <button type="button" data-s="2">2</button> <button type="button" data-s="3">3</button></span>
 </div>
 <div class="note" id="sum"></div>
@@ -74,6 +77,7 @@
 <div class="box" id="box">
   <div id="view"><img id="picture" alt="" draggable="false"><div id="tiles"></div><svg id="shapes" preserveAspectRatio="none" hidden></svg><canvas id="cells" hidden></canvas></div>
   <div class="zoom" id="zoom" hidden><button type="button" id="zoomIn">+</button><button type="button" id="zoomOut">−</button><button type="button" id="zoomReset">1:1</button></div>
+  <div id="tip" hidden></div>
 </div>
 <div class="key"><span id="less"></span><i></i><span id="more"></span></div>
 </div>
@@ -87,7 +91,7 @@ const DATA = /*__DATA__*/null;
 const STRENGTH = {1: 0.4, 2: 0.55, 3: 0.7}, FAINT = 0.35, SVG = "http://www.w3.org/2000/svg";
 const UI = DATA.ui || {};
 const $ = id => document.getElementById(id);
-const state = {c: "", w: "", s: "2", k: ""};
+const state = {c: "", w: "", s: "2", k: "", m: ""};      // m: what the cells of a zone show, "" = movement
 
 function readHash() {
   const given = new URLSearchParams(location.hash.slice(1));
@@ -95,6 +99,7 @@ function readHash() {
   if (!DATA.chars.some(c => c.key === state.c)) state.c = "";
   if (!DATA.ways.includes(state.w)) state.w = "";
   if (!STRENGTH[state.s]) state.s = "2";
+  if (!Object.keys(DATA.spots || {}).includes(state.m)) state.m = "";
 }
 const hash = () => "#" + new URLSearchParams(state).toString();
 
@@ -243,6 +248,79 @@ function heat(share, ramp = "heat") {       // from the low over the middle to t
 }
 const alpha = share => FAINT + (STRENGTH[state.s] - FAINT) * share;
 
+// what the addon counted per cell besides the ways of moving: the name of each and how its values read
+const SPOT_NAMES = {stay: UI.movemap_show_stay, combat: UI.movemap_show_combat, xp: UI.movemap_show_xp, gold: UI.movemap_show_gold,
+                    deaths: UI.movemap_show_deaths};
+const number = value => Math.round(value).toLocaleString(DATA.lang);
+function coins(copper) {
+  const parts = [[Math.floor(copper / 10000), "g"], [Math.floor(copper / 100) % 100, "s"], [copper % 100, "c"]];
+  return parts.filter(part => part[0]).map(part => part[0].toLocaleString(DATA.lang) + " " + part[1]).join(" ") || "0 c";
+}
+const reading = (what, value) => what === "stay" || what === "combat" ? duration(value) : what === "gold" ? coins(value) : number(value);
+
+// {cell number: value} of one of them for the chosen characters, without those named in `left`
+function spotCells(what, left = []) {
+  const found = new Map();
+  for (const [key, cells] of Object.entries((DATA.spots || {})[what] || {})) {
+    if ((state.c && key !== state.c) || left.includes(key)) continue;
+    for (const [at, value] of cells) found.set(at, (found.get(at) || 0) + value);
+  }
+  return found;
+}
+
+// per hour in the field of FIELD x FIELD cells around a cell, from FIELD_FROM seconds of stay there; bank characters are left out
+const FIELD = 10, FIELD_FROM = 300;
+function fieldRate(what, at) {
+  const field = cell => `${Math.floor(cell % DATA.grid / FIELD)} ${Math.floor(Math.floor(cell / DATA.grid) / FIELD)}`, own = field(at);
+  const sum = name => {
+    let total = 0;
+    for (const [cell, value] of spotCells(name, DATA.bank)) if (field(cell) === own) total += value;
+    return total;
+  };
+  const seconds = sum("stay"), value = sum(what);
+  return value && seconds >= FIELD_FROM ? value / seconds * 3600 : 0;
+}
+
+function cellText(at) {
+  const lines = [], ways = {};
+  chosenWays(at, (way, seconds) => { ways[way] = (ways[way] || 0) + seconds; });
+  for (const way of DATA.ways) if (ways[way]) lines.push(`${UI["movemap_way_" + way]}: ${duration(ways[way])}`);
+  for (const [what, name] of Object.entries(SPOT_NAMES)) {
+    const value = spotCells(what).get(at);
+    if (value) lines.push(`${name}: ${reading(what, value)}`);
+  }
+  if (!lines.length) return "";
+  const xp = fieldRate("xp", at), gold = fieldRate("gold", at);
+  if (xp) lines.push(`${UI.movemap_field_xp}: ${number(xp)}`);
+  if (gold) lines.push(`${UI.movemap_field_gold}: ${coins(Math.round(gold))}`);
+  return lines.join("\n");
+}
+
+function chosenWays(at, add) {
+  for (const [key, ways] of Object.entries(DATA.cells)) {
+    if (state.c && key !== state.c) continue;
+    for (const [way, cells] of Object.entries(ways)) for (const [cell, seconds] of cells) if (cell === at) add(way, seconds);
+  }
+}
+
+function startHover() {
+  const box = $("box"), tip = $("tip");
+  box.addEventListener("pointermove", event => {
+    const rect = box.getBoundingClientRect();
+    const x = event.clientX - rect.left - box.clientLeft, y = event.clientY - rect.top - box.clientTop;
+    const column = Math.floor((x - zoom.x) / zoom.f / box.clientWidth * DATA.grid), row = Math.floor((y - zoom.y) / zoom.f / box.clientHeight * DATA.rows);
+    const inside = column >= 0 && column < DATA.grid && row >= 0 && row < DATA.rows && !event.target.closest("button");
+    const text = inside ? cellText(row * DATA.grid + column) : "";
+    tip.hidden = !text;
+    if (!text) return;
+    tip.textContent = text;
+    // beside the pointer, on the other side of it near the right and the lower edge
+    tip.style.left = (x + 14 + tip.offsetWidth > box.clientWidth ? Math.max(0, x - 14 - tip.offsetWidth) : x + 14) + "px";
+    tip.style.top = (y + 14 + tip.offsetHeight > box.clientHeight ? Math.max(0, y - 14 - tip.offsetHeight) : y + 14) + "px";
+  });
+  box.addEventListener("pointerleave", () => { tip.hidden = true; });
+}
+
 function node(name, attributes, parent) {
   const element = document.createElementNS(SVG, name);
   for (const [key, value] of Object.entries(attributes || {})) element.setAttribute(key, value);
@@ -260,8 +338,11 @@ function drawZone() {
   const canvas = $("cells"), context = canvas.getContext("2d");
   canvas.width = DATA.width * 2; canvas.height = DATA.height * 2;      // twice as fine: a thin rim stays thin when zoomed
   context.scale(2, 2);
-  const found = new Map();
-  chosen(DATA.cells, cells => { for (const [number, seconds] of cells) found.set(number, (found.get(number) || 0) + seconds); });
+  let found = new Map();
+  if (state.m) found = spotCells(state.m);
+  else chosen(DATA.cells, cells => { for (const [number, seconds] of cells) found.set(number, (found.get(number) || 0) + seconds); });
+  $("show").value = state.m;
+  $("way").disabled = !!state.m;                          // the ways say nothing about the other values
   let top = 0, total = 0;
   for (const seconds of found.values()) { top = Math.max(top, seconds); total += seconds; }
   const wide = DATA.width / DATA.grid, high = DATA.height / DATA.rows;
@@ -283,7 +364,7 @@ function drawZone() {
   }
   document.body.dataset.ramp = ramp;
   document.querySelector(".key i").style.background = `linear-gradient(90deg, var(--${ramp}-low), var(--${ramp}-mid), var(--${ramp}-high))`;
-  $("sum").textContent = total ? "" : UI.movemap_none;       // the time itself heads the list of shares
+  $("sum").textContent = !total ? UI.movemap_none : state.m ? `${SPOT_NAMES[state.m]}: ${reading(state.m, total)}` : "";      // the time of movement heads the list
   const sums = {};
   for (const [key, ways] of Object.entries(DATA.cells)) {
     sums[key] = {};
@@ -451,7 +532,13 @@ function start() {
       image.style.cssText = `left: ${tile.left * 100}%; top: ${tile.top * 100}%; width: ${tile.width * 100}%; height: ${tile.height * 100}%`;
       image.src = tile.src;
     }
+    const kinds = Object.keys(SPOT_NAMES).filter(what => (DATA.spots || {})[what]);
+    $("showLabel").hidden = !kinds.length;
+    $("showText").textContent = UI.movemap_show;
+    options($("show"), [["", UI.movemap_show_move], ...kinds.map(what => [what, SPOT_NAMES[what]])], state.m);
+    $("show").addEventListener("change", event => { state.m = event.target.value; changed(); });
     startZoom();
+    startHover();
   } else {
     $("box").classList.add("continent");
     $("shapes").removeAttribute("hidden");

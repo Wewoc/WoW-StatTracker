@@ -60,6 +60,14 @@ def find_input(arg):
     sys.exit(t("parse_err_multi_accounts", paths="\n  ".join(map(str, found))))
 
 
+def read_goals(text):
+    """The personal goals from the JSON text of --goals; none for no or no usable text."""
+    try:
+        return config.clean_goals(json.loads(text)) if text else []
+    except ValueError:
+        return []
+
+
 def read_tiles(text):
     """(the tiles of the Top 5 block from the JSON text of --top5, lines to print): none and no line without the argument; a text that is no
     JSON gives no tiles and a warning (the tiles are an extra: they never stop an import)."""
@@ -152,6 +160,8 @@ def main(argv=None):
     ap.add_argument("--top5", help="the tiles of the Top 5 block as a JSON list (config.top5; no tiles if not given)")
     ap.add_argument("--hide", help="the rules that keep characters off the stats page as a JSON list (config.char_rules of the game version; nobody is kept off if not given)")
     ap.add_argument("--skip", help="the characters the import leaves out (deleted on purpose) as a JSON list of keys (config.char_blacklist of the game version; none if not given)")
+    ap.add_argument("--goals", help="the personal goals of the game version as a JSON list (config.goals; no goals if not given)")
+    ap.add_argument("--variant", help="the folder name of the game version, e.g. _forever_ (level goals are calculated by its experience)")
     a = ap.parse_args(argv)
 
     tiles, tile_lines = read_tiles(a.top5)
@@ -187,7 +197,8 @@ def main(argv=None):
         moves = importer.import_moves(conn, parsed.get("StatTrackerMoves"), skip, aliases)             # the movement: another extra
         changed = list(dict.fromkeys([*changed, *folds.values(), *sessions.touched]))     # the page of a character that got older scans or a new session is written again
         fixed = importer.refresh_numbers(conn)
-        payload, lines = outputs.build_outputs(conn, a.output, changed, a.history_dir, a.icons_dir, a.game_dir, a.product, top5=tiles, rules=rules)
+        payload, lines = outputs.build_outputs(conn, a.output, changed, a.history_dir, a.icons_dir, a.game_dir, a.product, top5=tiles, rules=rules,
+                                               goals=read_goals(a.goals), variant=a.variant)
         lines = lines + outputs.remove_merged_pages(a.history_dir, aliases, payload)     # the page of an old key goes once the character has its own
     finally:
         conn.close()

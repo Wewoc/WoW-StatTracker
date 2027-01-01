@@ -9,7 +9,7 @@
 --   The button "Details" below the rows opens the window of StatTrackerDetails.lua, the button "Map" beside it that of StatTrackerMap.lua.
 --   The title "StatTracker v<version>" sits above the rows. The corner at the bottom right changes the width (the height follows the rows).
 --   The position, the width and whether it was open are kept in StatTrackerUI.settings.window = { point, rel, x, y, width, shown, locked }.
---   "locked" (/statlive lock and unlock) only keeps the window from being dragged by mistake; the corner still changes the width.
+--   "locked" (/statlive lock and unlock, or the padlock beside the close button) only keeps the window from being dragged by mistake; the corner still changes the width.
 --   Two rows tell where the session is: the zone with the time of this session there, and what the session gathered (all zones); their
 --   tooltips tell the AFK time and what was gathered in this zone, and the items (StatTrackerGather.lua counts, Live.Values() hands it over).
 --   Which rows it shows: StatTrackerUI.settings.rows = { ["107"] = false, ... } (ROW_KEYS); only a saved false hides a row, the default is all shown.
@@ -310,6 +310,14 @@ function Live.IsLocked()
     return s ~= nil and type(s.window) == "table" and s.window.locked == true
 end
 
+-- The padlock of the window shows whether the position is locked (the pictures are the game's own).
+local function ShowLock()
+    local button = win and win.lock
+    if not button then return end
+    button.icon = "Interface\\Buttons\\LockButton-" .. (Live.IsLocked() and "Locked" or "Unlocked") .. "-Up"
+    Try(button, "SetNormalTexture", button.icon)
+end
+
 -- Lock or unlock the position. Works without a built window (it only writes the setting); false when the settings may not be written.
 function Live.SetLocked(on)
     local s = Settings()
@@ -317,6 +325,7 @@ function Live.SetLocked(on)
     local w = type(s.window) == "table" and s.window or {}
     w.locked = on and true or false
     s.window = w
+    ShowLock()
     return true
 end
 
@@ -509,6 +518,25 @@ local function Build()
     f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
     f.close:SetScript("OnClick", function() Live.CloseWindow() end)
+    f.lock = CreateFrame("Button", nil, f)
+    f.lock:SetWidth(24)
+    f.lock:SetHeight(24)
+    f.lock:SetPoint("TOPRIGHT", f, "TOPRIGHT", -24, -2)
+    local function Tip(self)
+        if type(GameTooltip) ~= "table" then return end
+        pcall(function()
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(Live.IsLocked() and Tr("Position gesperrt (Klick gibt sie frei)", "Position locked (click to release it)")
+                                or Tr("Position sperren", "Lock the position"), 1, 1, 1)
+            GameTooltip:Show()
+        end)
+    end
+    f.lock:SetScript("OnEnter", Tip)
+    f.lock:SetScript("OnLeave", function() if type(GameTooltip) == "table" then pcall(GameTooltip.Hide, GameTooltip) end end)
+    f.lock:SetScript("OnClick", function(self)
+        Live.SetLocked(not Live.IsLocked())
+        Tip(self)                           -- the tooltip under the pointer says the new state
+    end)
     f.grip = BuildGrip(f)
     if Have(Live.ToggleDetails) then
         f.details = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -528,6 +556,7 @@ local function Build()
     end
     Live.onUpdate = function(v) if win and win:IsShown() then SafeRender(v) end end
     Live.window = f
+    ShowLock()
 end
 
 -- Open and Close switch the reading on and off themselves (the first reading draws): they do not rely on OnShow and OnHide, which the game may not call when a

@@ -614,3 +614,49 @@ def test_a_client_without_a_level_keeps_the_day_only():
     wait(lua, 100)
     at, level = first(lua)
     assert level is None and at == record(lua).start
+
+
+# ---------------------------------------------------------------- the warband bank
+BANK = "BANK = 0\nEnum = { BankType = { Account = 2 } }\nC_Bank = { FetchDepositedMoney = function(kind) if kind == 2 then return BANK end end }"
+
+
+def test_the_record_keeps_the_last_known_gold_of_the_warband_bank():
+    lua = start(before=BANK, login=False)
+    lua.globals().BANK = 123456
+    enter(lua, initial=True)
+    wait(lua, 100)
+    assert record(lua).warband == 123456
+    lua.globals().BANK = 0                                             # what the game may answer when it does not know: the last value stays
+    wait(lua, 100)
+    logout(lua)
+    assert record(lua).warband == 123456
+
+
+def test_an_emptied_warband_bank_is_recorded_as_zero():
+    lua = start(before=BANK, login=False)
+    lua.globals().BANK = 5000
+    enter(lua, initial=True)
+    wait(lua, 100)
+    lua.globals().BANK = 0
+    lua.execute('Fire("ACCOUNT_MONEY")')
+    wait(lua, 300)                                                     # later readings still say 0
+    logout(lua)
+    assert record(lua).warband == 0
+
+
+@pytest.mark.parametrize("before", ["", BANK, "C_Bank = { FetchDepositedMoney = function() error('no') end }"])
+def test_without_a_known_warband_bank_the_record_has_none(before):
+    lua = start(before=before, login=False)
+    enter(lua, initial=True)
+    wait(lua, 100)
+    logout(lua)
+    assert count(lua) == 1 and record(lua).warband is None
+
+
+def test_the_record_keeps_how_far_the_character_is_into_the_level():
+    lua = start(login=False)
+    enter(lua, initial=True)
+    wait(lua, 100)
+    lua.execute("StatTrackerUI.session.xp = { gained = 100, levels = 0.2, startLevel = 10, level = 10, cur = 250, max = 1000 }")
+    logout(lua)
+    assert record(lua).xp.progress == 0.25

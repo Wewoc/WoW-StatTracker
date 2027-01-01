@@ -32,10 +32,13 @@
 --                                                          StatTrackerLive.lua (Observe): gained - spent = stop - start. Both are missing
 --                                                          for a session that was not counted (never 0); `stop` is the money of the last
 --                                                          observation (an event or a reading), `sampled` is the time of the last reading
+--   warband = copper                                        the warband bank at the last reading that knew it (Retail; the bank belongs to
+--                                                          the account, not to the character); missing when unknown or empty
 --   stats = { [107] = { start, stop }, [1487] = ..., [60] = ..., [98] = ..., [328] = ... }   the five live statistics, absolute values
---   xp = { gained, levels, startLevel, stopLevel }          experience and levels (1.25 = one level and a quarter) won in the session,
+--   xp = { gained, levels, startLevel, stopLevel, progress }  experience and levels (1.25 = one level and a quarter) won in the session,
 --                                                          counted by StatTrackerLive.lua; `gained` is missing when levels were skipped;
---                                                          the whole field is missing when nothing was counted (e.g. at the maximum level)
+--                                                          the whole field is missing when nothing was counted (e.g. at the maximum level);
+--                                                          `progress` = how far the character is into stopLevel (0 to under 1)
 --   zones = { [zone] = { time, afk, gather, combat, dead, rested, group } }   where the time went and what was gathered there, counted by
 --                                                            StatTrackerGather.lua (its header says what a zone and the fields are);
 --                                                            the names are in StatTrackerSessions.zoneNames and itemNames
@@ -420,6 +423,7 @@ local function TakeSample(s, values)            -- what a reading of ns.Live.Val
     local sample = { key = s.key, start = s.start, time = Now(), stats = {} }
     if type(values) ~= "table" then return sample end
     if type(values.gold) == "table" and Finite(values.gold.now) then sample.money = values.gold.now end
+    if Finite(values.warband) then sample.warband = values.warband end
     if type(values.stats) == "table" then
         for _, entry in ipairs(values.stats) do
             if type(entry) == "table" and entry.id ~= nil and Finite(entry.number) then sample.stats[entry.id] = entry.number end
@@ -436,6 +440,7 @@ local function Experience(x)                    -- the field xp of a record from
     if type(x) ~= "table" or not (Finite(x.levels) and Finite(x.startLevel) and Finite(x.level)) then return nil end
     local out = { levels = x.levels, startLevel = x.startLevel, stopLevel = x.level }
     if not x.lost and Finite(x.gained) then out.gained = x.gained end
+    if Finite(x.cur) and Finite(x.max) and x.cur >= 0 and x.cur < x.max then out.progress = x.cur / x.max end
     return out
 end
 
@@ -478,6 +483,8 @@ local function Store(b, s, startStats, startMoney)
         if Finite(gained) and Finite(spent) then money.gained, money.spent = gained, spent end
         record.money = money
     end
+    local warband = First(sample and sample.warband, was.warband)
+    if Finite(warband) then record.warband = warband end
     local stats = {}
     for _, id in ipairs(STAT_IDS) do
         local wasPair = type(wasStats[id]) == "table" and wasStats[id] or {}
@@ -644,7 +651,7 @@ if Have(CreateFrame) then
     if Have(UnitIsAFK) then
         afkTracked = (pcall(frame.RegisterEvent, frame, "PLAYER_FLAGS_CHANGED")) and true or false     -- no event, no counting: never a made-up 0
     end
-    for _, event in ipairs({ "PLAYER_MONEY", "PARTY_KILL", "QUEST_TURNED_IN" }) do
+    for _, event in ipairs({ "PLAYER_MONEY", "ACCOUNT_MONEY", "PARTY_KILL", "QUEST_TURNED_IN" }) do
         pcall(frame.RegisterEvent, frame, event)           -- an event the client does not know must not stop the others
     end
     frame:SetScript("OnEvent", function(self, event, arg1)
@@ -660,7 +667,8 @@ if Have(CreateFrame) then
             pcall(OnFlags, arg1)
         elseif event == "PLAYER_LOGOUT" then
             pcall(Sessions.Finish)
-        else                                               -- PLAYER_MONEY, PARTY_KILL, QUEST_TURNED_IN
+        else                                               -- PLAYER_MONEY, ACCOUNT_MONEY, PARTY_KILL, QUEST_TURNED_IN
+            if event == "ACCOUNT_MONEY" and ns.Live and ns.Live.BankChanged then pcall(ns.Live.BankChanged) end
             pcall(SampleSoon)
         end
     end)

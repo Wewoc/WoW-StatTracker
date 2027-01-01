@@ -143,12 +143,12 @@ src/            start.py (entry script), the files the program bundles (template
   src/core/     names and version (app_info), folders (paths), settings (config), texts (i18n), colour schemes (theme), updater, local_llm (a model server on this computer), server_flag
   src/game/     the WoW installation and its files: wow_install, wow_icons, map_art, blp_decode, casclib_asset
   src/store/    the statistics database: lua_reader, stat_values, db_schema, importer, db_backup, db_read
-  src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, played_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
+  src/rules/    stat_derive, group_rules, rep_rules, table_rules, tile_rules, session_rules, heat_rules, zone_rules, goal_rules, xp_curve, played_rules, char_rules, char_names, collation, numfmt (figures, rows, sort order, which characters the outputs leave out, how a character is shown, and number format, pure calculation)
   src/pages/    page_payload, outputs, stat_history, move_map, plotly_asset (what is shown and the files written);
                 blocks/ (the blocks of the stats page, one module each, and layout.py: which block fills which numbered place of the page)
   src/export/   export_xlsx
   src/ask/      the read-only tools a language model may call on the statistics: access, answers, catalog, loop (used by the Chat tab), server (the same tools for other programs: "StatTracker.exe --mcp", stdio)
-  src/app/      main_window, dialogs, qt_style, qwebengine_hardening, actions, page_bridge, chat_tab, ask_sources, server_entry, suggest_list, stat_parser (the window, the bridge to the page, the order of the steps)
+  src/app/      main_window, dialogs, qt_style, qwebengine_hardening, actions, page_bridge, chat_tab, goals_tab, ask_sources, server_entry, suggest_list, stat_parser (the window, the bridge to the page, the order of the steps)
 addon/          the WoW addon (copied into AddOns by the program)
 compiler/       PyInstaller build, the addon package for CurseForge (addon_package.py), the addon ZIP for the repository StatTracker-Addon (addon_zip.py)
                 addon-repo/ (its workflow and README, copied there by hand)

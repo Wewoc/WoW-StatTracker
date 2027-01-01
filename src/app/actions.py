@@ -18,6 +18,7 @@ from pathlib import Path
 
 from app import stat_parser
 from core import app_info
+from core import config
 from core import paths
 from core import updater
 from core.i18n import t
@@ -29,7 +30,7 @@ from rules import char_names, char_rules
 from store import db_backup, db_schema, importer
 
 
-def run_parser(sv_file, db_path, html_path, history_dir=None, icons_dir=None, game_dir=None, product=None, top5=None, rules=None, skip=None):
+def run_parser(sv_file, db_path, html_path, history_dir=None, icons_dir=None, game_dir=None, product=None, top5=None, rules=None, skip=None, goals=None, variant=None):
     """Runs stat_parser.main() and returns (ok, output_text). history_dir: where the history pages go
     (none are made if it is not given). icons_dir: the folder whose item icons the pages show; with game_dir
     (the WoW folder) and product as well, the import also reads the icons it lacks from the game files. top5: the tiles of the
@@ -47,6 +48,10 @@ def run_parser(sv_file, db_path, html_path, history_dir=None, icons_dir=None, ga
                 args += ["--game-dir", str(game_dir), "--product", str(product)]
     if top5:
         args += ["--top5", json.dumps(top5, ensure_ascii=False)]
+    if goals:
+        args += ["--goals", json.dumps(goals, ensure_ascii=False)]
+    if variant:
+        args += ["--variant", variant]
     if rules:
         args += ["--hide", json.dumps(rules, ensure_ascii=False)]
     if skip:
@@ -64,6 +69,12 @@ def run_parser(sv_file, db_path, html_path, history_dir=None, icons_dir=None, ga
     return ok, buf.getvalue()
 
 
+def _goals(variant):
+    """What a page needs for the personal goals of a game version, as the settings hold them now (the window saves before it builds a page)."""
+    goals = config.load()[0]["goals"].get(variant, [])
+    return {"goals": goals, "variant": variant} if goals else {}        # nothing to hand over without a goal
+
+
 def tile_choices(variant, rules=None):
     """What the settings of the Top 5 offer for the data of this game version (top5.choices on a payload made from its database, in the language of the
     program), or None when there is no database yet. `rules`: the rules that keep characters off the page (a character they name is not offered);
@@ -73,7 +84,8 @@ def tile_choices(variant, rules=None):
         return None
     conn = stat_history.open_readonly(db_path)
     try:
-        return top5.choices(page_payload.build_payload(conn, rules=rules))
+        payload = page_payload.build_payload(conn, rules=rules)
+        return dict(top5.choices(payload), coin=[s["id"] for s in payload["stats"] if s.get("gold")])
     finally:
         conn.close()
 
@@ -100,7 +112,8 @@ def rebuild_page(variant, top5_tiles, rules=None):
     buf = io.StringIO()
     db_path, html_path = wow_install.out_files(variant)
     try:
-        _payload, lines = outputs.rebuild_outputs(db_path, html_path, wow_install.history_dir(variant), wow_install.icons_dir(variant), top5=top5_tiles, rules=rules)
+        _payload, lines = outputs.rebuild_outputs(db_path, html_path, wow_install.history_dir(variant), wow_install.icons_dir(variant), top5=top5_tiles, rules=rules,
+                                                  **_goals(variant))
         buf.write("".join(line + "\n" for line in lines))
         return True, buf.getvalue()
     except SystemExit as e:                  # a database newer than this program
@@ -174,7 +187,8 @@ def delete_chars(variant, keys, top5_tiles=None, rules=None):
         except OSError as exc:
             buf.write(t("del_warn_page_remove", key=key, error=exc) + "\n")
     try:
-        _payload, lines = outputs.rebuild_outputs(db_path, html_path, history_dir, wow_install.icons_dir(variant), top5=top5_tiles, rules=rules)
+        _payload, lines = outputs.rebuild_outputs(db_path, html_path, history_dir, wow_install.icons_dir(variant), top5=top5_tiles, rules=rules,
+                                                  **_goals(variant))
         buf.write("".join(line + "\n" for line in lines))
     except (SystemExit, Exception) as exc:
         buf.write(t("del_warn_page", error=exc.code if isinstance(exc, SystemExit) else f"{type(exc).__name__}: {exc}") + "\n")
@@ -218,7 +232,8 @@ def import_saved_variables(sv_file, root, variant, read_icons, top5=None, rules=
     db_path, html_path = wow_install.out_files(variant)
     product = wow_install.VARIANT_PRODUCT.get(variant) if read_icons else None
     return run_parser(sv_file, db_path, html_path, wow_install.history_dir(variant),
-                      wow_install.icons_dir(variant), root if product else None, product, top5=top5, rules=rules, skip=skip)
+                      wow_install.icons_dir(variant), root if product else None, product, top5=top5, rules=rules, skip=skip,
+                      **_goals(variant))
 
 
 def import_all(jobs):

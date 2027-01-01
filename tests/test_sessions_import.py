@@ -651,7 +651,8 @@ def zones(conn):
     out = []
     for table, order in (("session_zones", "zone"), ("session_gather", "zone, kind"), ("session_gather_items", "zone, kind, item_id")):
         cursor = conn.execute(f"SELECT s.char_key, z.* FROM {table} z LEFT JOIN sessions s USING (session_id) ORDER BY s.char_key, {order}")
-        out.append([(row[0], *row[2:]) for row in cursor.fetchall()])
+        end = 9 if table == "session_zones" else None          # of a zone only the times; what was counted there has its own tests
+        out.append([(row[0], *row[2:end]) for row in cursor.fetchall()])
     return out
 
 
@@ -695,7 +696,7 @@ def test_a_change_in_any_of_the_three_tables_replaces_them(conn, change):
     change(other)
     assert importer.import_sessions(conn, table(rec(zones=other))).updated == 1
     wanted = importer.read_session(rec(zones=other))[0]
-    assert zones(conn) == [[("A-B", *row) for row in wanted[name]] for name in ("zones", "gather", "gather_items")]
+    assert zones(conn) == [[("A-B", *row[:7 if name == "zones" else None]) for row in wanted[name]] for name in ("zones", "gather", "gather_items")]
 
 
 def test_an_older_state_does_not_replace_the_zones(conn):
@@ -828,3 +829,49 @@ def test_the_totals_the_addon_keeps_of_dropped_sessions_are_not_imported(conn):
     result = importer.import_sessions(conn, variable)
     assert (result.status, result.new, result.parts) == ("ok", 1, 0)
     assert conn.execute("SELECT COUNT(*) FROM session_zones").fetchone() == (0,)
+
+
+XP = {"gained": 900, "levels": 0.85, "startLevel": 10, "stopLevel": 11}
+ZONE_FULL = {"time": 600, "afk": 30, "xp": 900, "levels": 0.85, "gained": 120, "spent": 0, "deaths": 1, "quests": 2, "kills": 7, "blows": 3,
+             "levelMin": 10, "levelMax": 11}
+ZONE_ROW = "SELECT xp, levels, gained, spent, deaths, quests, kills, blows, level_min, level_max FROM session_zones ORDER BY zone"
+
+
+def experience(conn):
+    return conn.execute("SELECT xp_gained, xp_levels, level_start, level_stop FROM sessions").fetchall()
+
+
+def test_experience_and_the_counts_of_a_zone_are_stored(conn):
+    importer.import_sessions(conn, table(rec(xp=XP, zones={"m1": ZONE_FULL, "m2": {"time": 5}})))
+    assert experience(conn) == [(900, 0.85, 10, 11)]
+    assert conn.execute(ZONE_ROW).fetchall() == [(900, 0.85, 120, 0, 1, 2, 7, 3, 10, 11), (None,) * 10]
+
+
+def test_a_session_stored_without_them_gets_them_from_the_same_file(conn):
+    importer.import_sessions(conn, table(rec(zones={"m1": {"time": 600, "afk": 30}})))
+    result = importer.import_sessions(conn, table(rec(xp=XP, zones={"m1": ZONE_FULL})))
+    assert result.updated == 1 and experience(conn) == [(900, 0.85, 10, 11)]
+    assert importer.import_sessions(conn, table(rec(xp=XP, zones={"m1": ZONE_FULL}))).unchanged == 1
+
+
+@pytest.mark.parametrize("bad", [-1, "7", float("inf"), True])
+def test_an_unusable_count_is_unknown_and_counted(conn, bad):
+    result = importer.import_sessions(conn, table(rec(xp={"gained": bad}, zones={"m1": {"time": 5, "kills": bad}})))
+    assert result.parts == 2 and experience(conn) == [(None,) * 4]
+    assert conn.execute("SELECT kills FROM session_zones").fetchall() == [(None,)]
+
+
+def test_the_warband_bank_is_stored_and_filled_in_later(conn):
+    warband = "SELECT warband FROM sessions"
+    importer.import_sessions(conn, table(rec()))
+    assert conn.execute(warband).fetchall() == [(None,)]              # not said is unknown, not 0
+    result = importer.import_sessions(conn, table(rec(warband=10000)))
+    assert result.updated == 1 and conn.execute(warband).fetchall() == [(10000,)]
+    assert importer.import_sessions(conn, table(rec(warband=10000))).unchanged == 1
+
+
+def test_the_progress_in_the_level_is_stored(conn):
+    importer.import_sessions(conn, table(rec(xp={**XP, "progress": 0.25})))
+    assert conn.execute("SELECT level_progress FROM sessions").fetchall() == [(0.25,)]
+    importer.import_sessions(conn, table(rec("C-D", xp=XP)))
+    assert conn.execute("SELECT level_progress FROM sessions WHERE char_key = 'C-D'").fetchall() == [(None,)]

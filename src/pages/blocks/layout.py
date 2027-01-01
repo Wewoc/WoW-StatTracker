@@ -7,7 +7,7 @@
 # knows the modules. A number is the identity of a place and says nothing about what stands there: moving a block to another
 # place is one line of INDEX, moving a place is a change of the page. The numbers were given in the order the blocks had
 # when the layout began (1 rates, 2 groups, 3 history links, 4 character selection, 5 reputation, 6 filter row, 7 counter,
-# 8 table, 9 footer; 10 Top 5 came later, at the top of the page, and 11 Sessions, below the rates, with 12 Heatmaps under it 13 Added lately between rates and sessions and 14 Zones and 15 Map; the blocks that follow the ticked characters stand below the character selection); a block that is moved into this table keeps its number. Places 6 (filter row) and 7 (counter) are part of place 8: they share its
+# 8 table, 9 footer; 10 Top 5 came later, at the top of the page, and 11 Sessions, below the rates, with 12 Heatmaps under it 17 Personal goals below the Top 5, 13 Added lately between rates and sessions and 14 Zones and 15 Map; the blocks that follow the ticked characters stand below the character selection); a block that is moved into this table keeps its number. Places 6 (filter row) and 7 (counter) are part of place 8: they share its
 # state, so one block writes the three; the numbers 6 and 7 are not given again. tests/test_blocks.py keeps the page, INDEX and
 # MODULES in step. A block module has render(payload, view, slot, **args) -> HTML text and reads the payload only; one with state or
 # actions also has handle(payload, view, slot, action, args) -> updates (see groups.py) and, if it depends on the ticked characters,
@@ -16,7 +16,7 @@
 
 import re
 
-from pages.blocks import char_picker, footer, groups, heatmaps, history_links, played, rates, recent, reputation, sessions, stat_table, top5, zone_map, zones
+from pages.blocks import char_picker, footer, goals, groups, heatmaps, history_links, played, rates, recent, reputation, sessions, stat_table, top5, zone_map, zones
 from pages.blocks.view import View
 
 # place number -> (block module name, arguments for its render); every place of the page has an entry here
@@ -35,6 +35,7 @@ INDEX = {
     14: ("zones", {}),
     15: ("zone_map", {}),
     16: ("played", {}),
+    17: ("goals", {}),
 }
 
 MODULES = {
@@ -52,6 +53,7 @@ MODULES = {
     "zones": zones,
     "zone_map": zone_map,
     "played": played,
+    "goals": goals,
 }
 
 SLOT = re.compile(r'<div data-slot="(\d+)"></div>')

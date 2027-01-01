@@ -6,9 +6,9 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 
 ![Animierter Rundgang mit erfundenen Demo-Daten: die Tabelle zum Vergleich der Charaktere, die Gruppen, die Heatmaps der Spielzeit, die Karte mit Flugrouten und ein Verlaufsdiagramm.](docs/images/tour-de.gif)
 
-- Alle Charaktere nebeneinander **vergleichen**, mit Top-5-Kacheln, Gruppen, Raten pro Stunde und Excel-Export
+- Alle Charaktere nebeneinander **vergleichen**, mit Top-5-Kacheln, eigenen Zielen mit Prognose, Gruppen, Raten pro Stunde und Excel-Export
 - **Verlauf** je Charakter: Diagramme zu Statistiken, Gold und Ausrüstung über die Zeit
-- **Zonen, Sammeln und Bewegung** auf Karten: wo du warst, was du gesammelt hast, welche Routen du geflogen bist
+- **Zonen, Sammeln und Bewegung** auf Karten: wo du warst, was du gesammelt hast, welche Routen du geflogen bist - und wo sich Leveln und Gold lohnen (je Stunde)
 - **Spielsitzungen**: wie oft, wie lange und wann du spielst
 - **Im Spiel** (das Addon allein): Live-Fenster, Details je Zone und eine Karte
 - **Lokale KI** (optional): in eigenen Worten nach deinen Statistiken fragen, oder dein eigenes KI-Programm anbinden (MCP) - [mehr](https://github.com/Wewoc/WoW-StatTracker/blob/main/docs/usermanual/README.de.md#ki-chat-lokales-modell)

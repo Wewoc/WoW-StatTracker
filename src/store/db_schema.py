@@ -29,9 +29,13 @@ from store import db_backup
 # 11 = new table movement_world (where a zone map lies in the world, for the minimap tiles),
 # 12 = flight_routes gained from_name and to_name (the flight points at the start and the end of a way),
 # 13 = session_zones gained combat_seconds, dead_seconds, rested_seconds and group_seconds; session_flights gained seconds.
+# 14 = sessions gained the experience (xp_gained, xp_levels, level_start, level_stop); session_zones gained what was counted in a zone (xp,
+#      levels, gained, spent, deaths, quests, kills, blows, level_min, level_max); new table movement_spots (what happened in a cell of a map).
+# 15 = sessions gained warband (the gold in the warband bank at the last reading of the session that knew it; it belongs to the account) and
+#      level_progress (how far into level_stop the character was, 0 to under 1).
 # Changing the layout means a new entry in MIGRATIONS and a higher SCHEMA_VERSION; an old step is never edited.
 # A database newer than SCHEMA_VERSION is refused untouched (fail-closed).
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 15
 
 
 def _migrate_0_to_1(conn):
@@ -367,7 +371,60 @@ def _migrate_12_to_13(conn):
         conn.execute(statement)
 
 
-MIGRATIONS = {13: _migrate_12_to_13, 12: _migrate_11_to_12, 11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
+# What schema 14 adds: the experience of a session and what the addon counted per zone, and per cell of a zone map (movement_spots, built like
+# movement; `what` is the addon's word: "stay", "combat", "deaths", "xp", "gold"). NULL = the addon did not say (never 0).
+TABLES_V14 = (
+    "ALTER TABLE sessions ADD COLUMN xp_gained INTEGER",
+    "ALTER TABLE sessions ADD COLUMN xp_levels REAL",
+    "ALTER TABLE sessions ADD COLUMN level_start INTEGER",
+    "ALTER TABLE sessions ADD COLUMN level_stop INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN xp INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN levels REAL",
+    "ALTER TABLE session_zones ADD COLUMN gained INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN spent INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN deaths INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN quests INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN kills INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN blows INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN level_min INTEGER",
+    "ALTER TABLE session_zones ADD COLUMN level_max INTEGER",
+    """CREATE TABLE IF NOT EXISTS movement_spots (
+            source   TEXT NOT NULL,
+            file_key TEXT NOT NULL,
+            char_key TEXT NOT NULL,
+            zone     TEXT NOT NULL,
+            grid     INTEGER NOT NULL,
+            rows     INTEGER NOT NULL,
+            what     TEXT NOT NULL,
+            cells    TEXT NOT NULL,
+            PRIMARY KEY (source, file_key, zone, grid, rows, what)
+        )""",
+)
+
+
+def _migrate_13_to_14(conn):
+    """Schema 14 adds experience, the counts of a zone and of a map cell. They start empty: the next import of a file of an addon that counts
+    them fills them, also for sessions that are stored already, as far as the file still has them."""
+    for statement in TABLES_V14:
+        conn.execute(statement)
+
+
+# What schema 15 adds: the gold in the warband bank as a session saw it (copper; NULL = not read or empty, never 0) and how far into its
+# level the character was at the end of the session (NULL = the addon did not say).
+TABLES_V15 = (
+    "ALTER TABLE sessions ADD COLUMN warband INTEGER",
+    "ALTER TABLE sessions ADD COLUMN level_progress REAL",
+)
+
+
+def _migrate_14_to_15(conn):
+    """Schema 15 adds the warband bank and the progress in a level. Both start empty: the next import of a file of an addon that records them
+    fills them."""
+    for statement in TABLES_V15:
+        conn.execute(statement)
+
+
+MIGRATIONS = {15: _migrate_14_to_15, 14: _migrate_13_to_14, 13: _migrate_12_to_13, 12: _migrate_11_to_12, 11: _migrate_10_to_11, 10: _migrate_9_to_10, 1: _migrate_0_to_1, 2: _migrate_1_to_2, 3: _migrate_2_to_3, 4: _migrate_3_to_4, 5: _migrate_4_to_5, 6: _migrate_5_to_6, 7: _migrate_6_to_7, 8: _migrate_7_to_8, 9: _migrate_8_to_9}      # target version -> step from the version before
 
 SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS scans (
@@ -407,6 +464,8 @@ SCHEMA_SQL += ";\n".join(TABLES_V10) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V11) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V12) + ";\n"
 SCHEMA_SQL += ";\n".join(TABLES_V13) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V14) + ";\n"
+SCHEMA_SQL += ";\n".join(TABLES_V15) + ";\n"
 
 
 def schema_version(conn):

@@ -4,7 +4,8 @@
 # zone_map.py
 # StatTracker - the block "Map" of the stats page: the continents in grey with the zones of the ticked characters colored in, from the low to
 # the high color the more; a zone without an outline (payload "zones.areas") gets a circle in its middle instead, the larger the more; a
-# choice above says what the colors show (the time or the pieces of one kind of gathering). With flights in the payload ("zones.flights") the
+# choice above says what the colors show (the time, the pieces of one kind of gathering, or level percent, gold or kills
+# per hour, these without the bank characters). With flights in the payload ("zones.flights") the
 # choice also has the flight routes alone and the time with the routes over it: a line per route, thicker the more often it was flown, and beside
 # the maps the list of the routes (start and end, how often): a click on one shows only its line. The choice and the list are plain radio
 # buttons and CSS, so they also work in the file opened in a browser. The pictures are not in the block: the page script gives every
@@ -21,13 +22,27 @@ from rules import numfmt
 from rules import zone_rules as rules
 
 USES_SELECTION = True
-SMALL, LARGE = 12, 48            # the diameter of the smallest and the largest circle in pixels
+SMALL, LARGE = 10, 28            # the diameter of the smallest and the largest circle in pixels (small: a circle covers the zones under it)
+RATES = {"levelh": ("levels", 100), "goldh": ("gained", 1 / 10000), "killsh": ("kills", 1)}      # choice -> (count, factor shown per hour)
 THIN, THICK, STEP = 2, 5, 0.5    # the width of a route flown once, the largest one, and what every further flight adds (as in the addon)
 SHAPE = (1002, 668)              # the shape of a map that has no picture data
 
 
 def _value(row, metric):
+    if metric in RATES:
+        return rules.rate(row["counts"], RATES[metric][0]) or 0
     return row["seconds"] if metric == "time" else row["totals"].get(metric, 0)
+
+
+def _compared(payload, chars) -> list:
+    """The rows the rates are taken from: those of `chars` without the bank characters (payload "bank")."""
+    bank = set(payload.get("bank") or [])
+    return rules.table(payload["zones"]["chars"], [c["key"] for c in chars if c["key"] not in bank])[0]
+
+
+def _rate_label(payload, metric) -> str:
+    return {"levelh": ui(payload, "zones_col_levelh"), "goldh": ui(payload, "zones_col_goldh"),
+            "killsh": ui(payload, "zones_col_killsh")}[metric]
 
 
 def _kind(payload, kind) -> str:
@@ -36,20 +51,27 @@ def _kind(payload, kind) -> str:
 
 
 def _text(payload, metric, value) -> str:
-    return duration(payload, value) if metric == "time" else f"{_kind(payload, metric)} {numfmt.fixed(value, 0, payload.get('lang') or 'en')}"
+    lang = payload.get("lang") or "en"
+    if metric in RATES:
+        digits = {"levelh": 1, "goldh": 2, "killsh": 0}[metric]
+        return f"{_rate_label(payload, metric)} {numfmt.fixed(value * RATES[metric][1], digits, lang)}"
+    return duration(payload, value) if metric == "time" else f"{_kind(payload, metric)} {numfmt.fixed(value, 0, lang)}"
 
 
 def _metrics(payload) -> list:
-    """What can be chosen: the time and every kind of gathering that any character of the page has somewhere."""
-    _rows, kinds = rules.table(payload["zones"]["chars"], [c["key"] for c in payload.get("chars") or []])
-    return ["time"] + [kind for kind in rules.KINDS if kind in kinds]
+    """What can be chosen: the time, every kind of gathering that any character of the page has somewhere, and every rate that any zone has."""
+    chars = payload.get("chars") or []
+    _rows, kinds = rules.table(payload["zones"]["chars"], [c["key"] for c in chars])
+    compared = _compared(payload, chars)
+    return ["time"] + [kind for kind in rules.KINDS if kind in kinds] + [rate for rate in RATES if any(_value(row, rate) for row in compared)]
 
 
 def _choices(payload) -> list:
     """[(name, text)] of the choice above the maps, in the order of the addon: the time, with flights these two, the kinds of gathering."""
     first, *kinds = _metrics(payload)
     flights = [("flights", ui(payload, "map_flights")), ("both", ui(payload, "map_both"))] if _routes(payload) else []
-    return [(first, ui(payload, "map_time")), *flights, *((kind, _kind(payload, kind)) for kind in kinds)]
+    return [(first, ui(payload, "map_time")), *flights,
+            *((kind, _rate_label(payload, kind) if kind in RATES else _kind(payload, kind)) for kind in kinds)]
 
 
 def _routes(payload) -> dict:
@@ -127,9 +149,11 @@ def _state(payload, view):
     placed = [row for row in rows if row["zone"] in places]
     dots = {map_id: [] for map_id in _map_ids(payload)}
     shapes = {map_id: [] for map_id in dots}
+    compared = [row for row in _compared(payload, view.chars()) if row["zone"] in places]
     for metric in _metrics(payload):
-        top = max((_value(row, metric) for row in placed), default=0)
-        for row in sorted(placed, key=lambda r: -_value(r, metric)):          # small circles last: they lie on top of the large ones
+        found_in = compared if metric in RATES else placed
+        top = max((_value(row, metric) for row in found_in), default=0)
+        for row in sorted(found_in, key=lambda r: -_value(r, metric)):        # small circles last: they lie on top of the large ones
             value = _value(row, metric)
             if not value or not top:
                 continue

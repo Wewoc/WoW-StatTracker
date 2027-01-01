@@ -200,7 +200,7 @@ def remove_merged_pages(history_dir, aliases, payload):
     return lines
 
 
-def build_outputs(conn, html_path, changed, history_dir=None, icons_dir=None, game_dir=None, product=None, top5=None, rules=None):
+def build_outputs(conn, html_path, changed, history_dir=None, icons_dir=None, game_dir=None, product=None, top5=None, rules=None, goals=None, variant=None):
     """Everything an import leaves besides the database, in its order: the item icons the folder lacks (only with a
     history folder, an icons folder, the game folder and the product), the history pages (of the characters in `changed`,
     those without a page and, after a program update, all), the stats page. The connection is only read (it may be
@@ -214,14 +214,14 @@ def build_outputs(conn, html_path, changed, history_dir=None, icons_dir=None, ga
     hidden = page_payload.hidden_keys(conn, rules)           # before the history pages: they and the page start from the same characters
     history, history_lines = (update_history_pages(conn, history_dir, html_path, changed, icons_dir, hidden)
                               if history_dir else (None, []))
-    payload = page_payload.build_payload(conn, history=history, top5=top5, rules=rules)
+    payload = page_payload.build_payload(conn, history=history, top5=top5, rules=rules, goals=goals, variant=variant)
     map_lines = add_map_images(conn, payload, icons_dir, game_dir, product)
     map_lines += add_move_map(conn, payload, html_path, icons_dir, game_dir, product)
     write_html(payload, Path(html_path))
     return payload, icon_lines + history_lines + map_lines
 
 
-def rebuild_outputs(db_path, html_path, history_dir=None, icons_dir=None, top5=None, rules=None):
+def rebuild_outputs(db_path, html_path, history_dir=None, icons_dir=None, top5=None, rules=None, goals=None, variant=None):
     """Writes the stats page (and the pages that are missing or from another program version) again from the database
     alone: no SavedVariables file, no import, no copy, no migration, nothing written to the database. A database newer
     than this program exits with the usual message; a missing file raises sqlite3.OperationalError. The game files
@@ -229,6 +229,6 @@ def rebuild_outputs(db_path, html_path, history_dir=None, icons_dir=None, top5=N
     Returns (payload, lines to print)."""
     conn = stat_history.open_readonly(db_path)
     try:
-        return build_outputs(conn, html_path, set(), history_dir, icons_dir, top5=top5, rules=rules)
+        return build_outputs(conn, html_path, set(), history_dir, icons_dir, top5=top5, rules=rules, goals=goals, variant=variant)
     finally:
         conn.close()

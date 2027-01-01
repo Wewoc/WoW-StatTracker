@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboB
 
 from app import actions, dialogs, page_bridge, qt_style
 from app.chat_tab import ChatTab
+from app.goals_tab import GoalsTab
 from app.suggest_list import ShowAllOnClick, SuggestionDelegate
 from app.qwebengine_hardening import harden
 from core import app_info, config, i18n, paths, server_flag, theme, updater
@@ -36,7 +37,7 @@ from game import wow_install
 from rules import char_names, char_rules
 from store import db_backup
 
-TAB_SETTINGS, TAB_PAGE, TAB_TOP5, TAB_CHARS, TAB_CHAT = 0, 1, 2, 3, 4
+TAB_SETTINGS, TAB_PAGE, TAB_TOP5, TAB_GOALS, TAB_CHARS, TAB_CHAT = 0, 1, 2, 3, 4, 5
 LOCAL_SCHEMES = ("file", "about", "data", "blob", "qrc")
 
 
@@ -231,6 +232,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._build_settings_tab(), "")
         self.tabs.addTab(self._build_page_tab(), "")
         self.tabs.addTab(self._build_top5_tab(), "")
+        self.tabs.addTab(self._build_goals_tab(), "")
         self.tabs.addTab(self._build_chars_tab(), "")
         self.chat = ChatTab(self)
         self.tabs.addTab(self.chat, "")
@@ -368,6 +370,21 @@ class MainWindow(QMainWindow):
         self._label_tile_combos()
         return tab
 
+    def _build_goals_tab(self):
+        """The Goals tab (goals_tab.GoalsTab) with the choice of the game version that the other tabs have."""
+        self.pick_goals = VersionPicker()
+        self._text(self.pick_goals.label, "setText", "lbl_game_version")
+        self.pick_goals.changed.connect(self._set_version)
+        self.goals = GoalsTab(self, self.pick_goals)
+        return self.goals
+
+    def goals_changed(self, variant):
+        """The goals of a game version were changed in the settings: its page is written again from its database, if there is one."""
+        if not wow_install.out_files(variant)[0].is_file():
+            return
+        tiles, rules = list(self.cfg["top5"].get(variant, [])), self._page_rules(variant)
+        self.run_in_thread(lambda: actions.rebuild_page(variant, tiles, rules), lambda result: self._page_rebuilt(result, variant), t("status_busy_top5"))
+
     def _build_actions_row(self):
         """The row below the settings: the group "Addon" (the game version the addon buttons act on, install, uninstall) and the group "Actions"
         (read the data of every enabled game version and open the pages, Excel)."""
@@ -489,7 +506,7 @@ class MainWindow(QMainWindow):
         variants = self._chars_variants()
         if self._version not in variants:
             self._version = variants[0] if variants else None
-        for picker in (self.pick_page, self.pick_top5, self.pick_chars):
+        for picker in (self.pick_page, self.pick_top5, self.pick_goals, self.pick_chars):
             picker.set_variants(variants, self._version)
         self._show_version()
 
@@ -498,11 +515,11 @@ class MainWindow(QMainWindow):
         the Characters tab its block)."""
         if name and name != self._version:
             self._version = name
-            for picker in (self.pick_page, self.pick_top5, self.pick_chars):
+            for picker in (self.pick_page, self.pick_top5, self.pick_goals, self.pick_chars):
                 picker.select(name)
             self._show_version()
-            if self.tabs.currentIndex() == TAB_TOP5:                  # the Top 5 tab is on view: it reads the tiles and choices of the new version
-                self._tab_changed(TAB_TOP5)
+            if self.tabs.currentIndex() in (TAB_TOP5, TAB_GOALS):     # one of these is on view: it reads the choices of the new version
+                self._tab_changed(self.tabs.currentIndex())
 
     def _show_version(self):
         """Puts the page and the block of the chosen game version in front."""
@@ -554,6 +571,7 @@ class MainWindow(QMainWindow):
             getattr(widget, method)(t(key))
         self.tabs.setTabText(TAB_SETTINGS, t("tab_settings"))
         self.tabs.setTabText(TAB_TOP5, t("tab_top5"))
+        self.tabs.setTabText(TAB_GOALS, t("tab_goals"))
         self.tabs.setTabText(TAB_PAGE, t("tab_page"))
         self.tabs.setTabText(TAB_CHARS, t("tab_chars"))
         self.tabs.setTabText(TAB_CHAT, t("tab_chat"))
@@ -561,6 +579,8 @@ class MainWindow(QMainWindow):
         for tab in self.page_views.values():
             tab.retranslate()
         self._label_tile_combos()
+        self.goals.label_kinds()
+        self.goals.variant = None                  # the texts of the tab are written again
         self._tile_key = None                      # the names of the choices are in the language of the program: read them again when the tab is shown
         self._chars_key = None
         self._tab_changed(self.tabs.currentIndex())
@@ -681,15 +701,17 @@ class MainWindow(QMainWindow):
         if index == TAB_CHAT:
             self.chat.shown()
             return
-        if index != TAB_TOP5 or self._busy:
+        if index not in (TAB_TOP5, TAB_GOALS) or self._busy:
             return
         variant = self._version
         if not variant:
             self.lbl_top5.setText(t("top5_no_data"))
+            self.goals.show_choices(None, None)
             return
         db_path = wow_install.out_files(variant)[0]
         key = (variant, db_path.stat().st_mtime_ns if db_path.is_file() else None, i18n.get_language())
         if key == self._tile_key:
+            self.goals.show_choices(variant, self._tile_choices)
             return
         # the rows still show the tiles of another game version: what was changed there and not saved is dropped, and the tab says so
         dropped = (self._tile_variant not in (None, variant) and self._tile_choices is not None
@@ -725,6 +747,7 @@ class MainWindow(QMainWindow):
                     row.stat.setItemData(row.stat.count() - 1, category, SuggestionDelegate.DETAIL)
             row.stat.blockSignals(False)
         self._show_tiles(self.cfg["top5"].get(key[0], []))
+        self.goals.show_choices(key[0], self._tile_choices)
 
     def _collect_tiles(self):
         """(the tiles the rows describe, [(row number, "stat" or "value")] for the rows that could not be read). A row without a statistic is skipped; a
@@ -777,7 +800,7 @@ class MainWindow(QMainWindow):
         self.lbl_top5.setText(" ".join([saved] + problems))                 # also here: the log is on the other tab
         if not wow_install.out_files(variant)[0].is_file():
             return
-        rules = list(self.cfg["char_rules"].get(variant, []))
+        rules = self._page_rules(variant)
         self.run_in_thread(lambda: actions.rebuild_page(variant, list(clean), rules), lambda result: self._page_rebuilt(result, variant), t("status_busy_top5"))
 
     def _page_rebuilt(self, result, variant=None):
@@ -894,7 +917,8 @@ class MainWindow(QMainWindow):
         tile = SimpleNamespace(variant=variant, box=box, panel=panel, chars=[], values={}, rules=[], draft=[], kind=None, value=None, level=None, page=None,
                                excel=None, add=None, table=None, remove=None, counter=None, pending=None, save=None, message=None,
                                del_box=None, del_char=None, del_add=None, del_table=None, del_remove=None, del_preview=None, del_message=None, del_save=None,
-                               del_list=[], by_key={}, bl_table=None, bl_remove=None, bl_note=None, bl_message=None)
+                               del_list=[], by_key={}, bl_table=None, bl_remove=None, bl_note=None, bl_message=None,
+                               bank_char=None, bank_add=None, bank_table=None, bank_remove=None, bank_note=None, bank_message=None)
         lay = QVBoxLayout(box)
         if result is None or isinstance(result, BaseException):
             note = QLabel(t("top5_no_data") if result is None else t("chars_read_failed"))
@@ -981,6 +1005,7 @@ class MainWindow(QMainWindow):
         self._chars_add_state(tile)
         self._chars_refresh(tile)
         panel_layout.addWidget(self._chars_delete_box(tile))
+        panel_layout.addWidget(self._chars_bank_box(tile))
         panel_layout.addStretch()
         return tile
 
@@ -1059,6 +1084,104 @@ class MainWindow(QMainWindow):
         tile.counter.setText(t("chars_counter", page=counts["page"], excel=counts["excel"], total=len(tile.chars)))
         tile.pending.setText(t("chars_pending") if tile.draft != tile.rules else "")
         tile.remove.setEnabled(bool(tile.draft))
+
+    def _page_rules(self, variant):
+        """What the stats page of a game version is written with: the rules that keep characters off it and the marks of the bank characters."""
+        return char_rules.with_bank(self.cfg["char_rules"].get(variant, []), self.cfg["bank_chars"].get(variant, []))
+
+    def _chars_bank_box(self, tile):
+        """The block "Bank characters" of one game version: a character is added to or taken from the list, which is saved at once and the page written
+        again. A bank character stays everywhere; only the zone views that compare (and their rates) leave it out."""
+        box = QGroupBox(t("chars_bank_group", variant=tile.variant))
+        lay = QVBoxLayout(box)
+        note = QLabel(t("chars_bank_note"))
+        note.setObjectName("hint")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        form = QHBoxLayout()
+        form.addWidget(QLabel(t("chars_del_char")))
+        tile.bank_char = self._searchable(QComboBox(), open_on_click=True)
+        for key, label in tile.values.get("char", []):
+            tile.bank_char.addItem(label, key)
+        tile.bank_char.setCurrentIndex(-1)
+        form.addWidget(tile.bank_char, 1)
+        tile.bank_add = QPushButton(t("chars_bank_add"))
+        form.addWidget(tile.bank_add)
+        lay.addLayout(form)
+        tile.bank_table = QTableWidget(0, 2)
+        tile.bank_table.setHorizontalHeaderLabels(["", t("chars_del_char")])
+        self._chars_table_style(tile.bank_table, stretch=1, height=90)
+        lay.addWidget(tile.bank_table)
+        bar = QHBoxLayout()
+        tile.bank_remove = QPushButton(t("chars_remove"))
+        bar.addWidget(tile.bank_remove)
+        bar.addStretch()
+        lay.addLayout(bar)
+        tile.bank_note = QLabel()
+        tile.bank_note.setObjectName("hint")
+        lay.addWidget(tile.bank_note)
+        tile.bank_message = QLabel()
+        tile.bank_message.setObjectName("hint")
+        tile.bank_message.setWordWrap(True)
+        lay.addWidget(tile.bank_message)
+        for button in (tile.bank_add, tile.bank_remove):
+            button.setEnabled(not self._busy)
+            self.action_buttons.append(button)
+            self._chars_buttons.append(button)
+        tile.bank_add.clicked.connect(lambda _checked=False, tile=tile: self._bank_add(tile))
+        tile.bank_remove.clicked.connect(lambda _checked=False, tile=tile: self._bank_remove(tile))
+        self._bank_refresh(tile)
+        return box
+
+    def _bank_refresh(self, tile):
+        keys = self.cfg["bank_chars"].get(tile.variant, [])
+        labels = dict(tile.values.get("char", []))
+        self._chars_fill_rows(tile.bank_table, [(labels.get(key) or char_names.display(key),) for key in keys])
+        tile.bank_note.setText("" if keys else t("chars_bank_empty"))
+
+    def _bank_add(self, tile):
+        index = self._resolve(tile.bank_char)
+        if index < 0:                                                      # a text that fits no character or several: nothing is guessed
+            tile.bank_message.setText(t("chars_value_invalid"))
+            return
+        keys = list(self.cfg["bank_chars"].get(tile.variant, []))
+        key = tile.bank_char.itemData(index)
+        tile.bank_char.setCurrentIndex(-1)
+        if key not in keys:
+            self._bank_save(tile, keys + [key])
+
+    def _bank_remove(self, tile):
+        keys = list(self.cfg["bank_chars"].get(tile.variant, []))
+        marked = {keys[row] for row in self._chars_marked(tile.bank_table)}
+        if marked:
+            self._bank_save(tile, [key for key in keys if key not in marked])
+
+    def _bank_save(self, tile, keys):
+        """Saves the bank characters of one game version and writes its page again. If the settings cannot be written, the list stays as it was."""
+        if self._busy:
+            return
+        variant, old = tile.variant, self.cfg["bank_chars"].get(tile.variant)
+        if keys:
+            self.cfg["bank_chars"][variant] = config.clean_key_list(keys)
+        else:
+            self.cfg["bank_chars"].pop(variant, None)
+        try:
+            config.save(self.cfg)
+        except OSError as exc:
+            if old is None:
+                self.cfg["bank_chars"].pop(variant, None)
+            else:
+                self.cfg["bank_chars"][variant] = old
+            self.write(t("err_config_save", error=exc), "err")
+            return
+        self._bank_refresh(tile)
+        saved = t("log_bank_saved", variant=variant, count=len(keys))
+        self.write(saved, "ok")
+        tile.bank_message.setText(saved)
+        if not wow_install.out_files(variant)[0].is_file():
+            return
+        top5, rules = list(self.cfg["top5"].get(variant, [])), self._page_rules(variant)
+        self.run_in_thread(lambda: actions.rebuild_page(variant, top5, rules), lambda result: self._page_rebuilt(result, variant), t("status_busy_top5"))
 
     def _chars_delete_box(self, tile):
         """The block "Delete" of one game version (only built for one with data): the form (one character), the list of the characters marked for deleting
@@ -1222,7 +1345,7 @@ class MainWindow(QMainWindow):
             self._bl_refresh(tile)
             return
         top5 = list(self.cfg["top5"].get(variant, []))
-        rules = list(self.cfg["char_rules"].get(variant, []))
+        rules = self._page_rules(variant)
         self.run_in_thread(lambda: actions.delete_chars(variant, keys, top5, rules),
                            lambda result: self._deleted(result, tile, before), t("status_busy_delete"))
 
@@ -1315,6 +1438,7 @@ class MainWindow(QMainWindow):
         if not wow_install.out_files(variant)[0].is_file():
             return
         top5 = list(self.cfg["top5"].get(variant, []))
+        rules = self._page_rules(variant)
         self.run_in_thread(lambda: actions.rebuild_page(variant, top5, list(rules)), lambda result: self._page_rebuilt(result, variant), t("status_busy_top5"))
 
     # ----------------------------------------------------------------- log and status
@@ -1607,7 +1731,7 @@ class MainWindow(QMainWindow):
             sv = wow_install.saved_vars_path(root / variant, account)
             if sv.is_file():
                 jobs.append((variant, sv, root, self.cfg["read_icons"], list(self.cfg["top5"].get(variant, [])),
-                             list(self.cfg["char_rules"].get(variant, [])), list(self.cfg["char_blacklist"].get(variant, []))))
+                             self._page_rules(variant), list(self.cfg["char_blacklist"].get(variant, []))))
             else:
                 self.write(t("log_parse_skipped", variant=variant, account=account))
         if not jobs:
@@ -1707,7 +1831,7 @@ class MainWindow(QMainWindow):
         version is enabled; not while another action runs."""
         if self._busy:
             return
-        jobs = [(variant, list(self.cfg["top5"].get(variant, [])), list(self.cfg["char_rules"].get(variant, [])))
+        jobs = [(variant, list(self.cfg["top5"].get(variant, [])), self._page_rules(variant))
                 for variant in (variants if variants is not None else self._chars_variants())
                 if variant in self.page_views and wow_install.out_files(variant)[0].is_file()]
         if not jobs:

@@ -15,6 +15,7 @@ import pytest
 from PyQt6.QtCore import QUrl, Qt
 from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtWidgets import QComboBox, QLabel, QTableWidget
 
 from app import actions, dialogs, main_window, qt_style
 from conftest import ROOT, make_fake_wow
@@ -51,7 +52,7 @@ def window(env, qtbot):
     w = env.win
     w.tabs.setCurrentIndex(main_window.TAB_SETTINGS)              # first: a Top 5 tab left open would read its choices in a thread
     i18n.set_language("en")
-    w.cfg.update(language="en", enabled_variants=["_retail_"], read_icons=True, check_updates=False, active_theme=1, group_presets=[], top5={}, char_rules={}, char_blacklist={})
+    w.cfg.update(language="en", enabled_variants=["_retail_"], read_icons=True, check_updates=False, active_theme=1, group_presets=[], top5={}, goals={}, char_rules={}, char_blacklist={})
     w._tile_choices, w._tile_key = None, None
     w._chars_key = None
     w.cmb_lang.setCurrentIndex(w.cmb_lang.findData("en"))
@@ -86,7 +87,7 @@ def test_default_shows_retail_only(window):
     assert items(window.cmb_var) == ["_retail_"]
     assert window.cmb_var.currentText() == "_retail_" and window.cmb_acc.currentText() == "ACC1"
     assert "Addon: not installed" in window.status_text()
-    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Settings", "Page", "Top 5", "Characters", "Chat"]
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Settings", "Page", "Top 5", "Goals", "Characters", "Chat"]
 
 
 def test_enabling_another_version_adds_it_to_the_dropdown(window):
@@ -349,7 +350,7 @@ def test_the_language_switch_keeps_the_log_and_changes_every_text(window):
     assert i18n.get_language() == "de" and config.load()[0]["language"] == "de"
     assert "hello log" in window.log.toPlainText()
     assert "Addon: nicht installiert" in window.status_text()
-    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Einstellungen", "Seite", "Top 5", "Charaktere", "Chat"]
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Einstellungen", "Seite", "Top 5", "Ziele", "Charaktere", "Chat"]
     assert window.action_buttons[2].text() == "Einlesen + öffnen"
     window.cmb_lang.setCurrentIndex(window.cmb_lang.findData("en"))
     window.on_language()
@@ -1424,6 +1425,30 @@ def _forget(*files):
         path.unlink(missing_ok=True)
 
 
+def test_a_goal_is_added_and_removed_in_the_goals_tab(window, env, qtbot, stats_data):
+    forever_db, forever_page = _two_versions_with_data(window, env)
+    try:
+        window.tabs.setCurrentIndex(main_window.TAB_GOALS)
+        qtbot.waitUntil(lambda: window.goals.choices is not None and not window._busy, timeout=20000)
+        tab = window.goals
+        tab.cmb_kind.setCurrentIndex(tab.cmb_kind.findData("gold"))
+        assert not tab.cmb_stat.isEnabled() and tab.lbl_unit.text() == "gold"
+        tab.add()                                                              # no target yet
+        assert window.cfg["goals"] == {}
+        tab.spin_target.setValue(500)
+        tab.add()
+        qtbot.waitUntil(lambda: not window._busy, timeout=20000)
+        assert window.cfg["goals"] == {"_retail_": [{"kind": "gold", "char": "", "target": 5_000_000, "days": 30}]}
+        assert tab.lst.count() == 1 and "500 gold" in tab.lst.item(0).text()
+        assert config.load()[0]["goals"] == window.cfg["goals"]
+        tab.lst.setCurrentRow(0)
+        tab.remove()
+        qtbot.waitUntil(lambda: not window._busy, timeout=20000)
+        assert window.cfg["goals"] == {} and tab.lst.count() == 0
+    finally:
+        _forget(forever_db, forever_page)
+
+
 def test_the_top5_tab_has_the_choice_of_the_game_version_that_the_other_tabs_have(window, env, qtbot, stats_data):
     forever_db, forever_page = _two_versions_with_data(window, env)
     try:
@@ -1729,8 +1754,8 @@ def apply_and_wait(window, qtbot, tile):
 MAGE_PAGE = {"type": "class", "value": "MAGE", "for": ["page"]}
 
 
-def test_the_characters_tab_is_the_fourth_and_is_named_in_both_languages(window):
-    assert window.tabs.count() == 5 and main_window.TAB_CHARS == 3
+def test_the_characters_tab_is_the_fifth_and_is_named_in_both_languages(window):
+    assert window.tabs.count() == 6 and main_window.TAB_CHARS == 4
     assert window.tabs.tabText(main_window.TAB_CHARS) == "Characters"
     window.cmb_lang.setCurrentIndex(window.cmb_lang.findData("de"))
     window.on_language()
@@ -1984,7 +2009,7 @@ def test_building_the_blocks_again_leaves_no_block_behind(window, qtbot, stats_d
 def test_the_apply_buttons_are_off_while_a_slow_action_runs_and_none_is_left_behind_by_a_new_build(window, qtbot, stats_data):
     tile = open_chars(window, qtbot)[0]
     plain = [button for button in window.action_buttons if button not in window._chars_buttons]
-    assert window._chars_buttons == [tile.save, tile.del_save] and all(button in window.action_buttons for button in window._chars_buttons)
+    assert window._chars_buttons == [tile.save, tile.del_save, tile.bank_add, tile.bank_remove] and all(button in window.action_buttons for button in window._chars_buttons)
     window.set_busy(True, "x")
     assert not tile.save.isEnabled() and not tile.del_save.isEnabled()
     window.set_busy(False)
@@ -2049,6 +2074,19 @@ def test_the_block_delete_stands_under_ignore_for_a_game_version_with_data_only(
     assert retail.del_box.title() == "Delete – _retail_" and forever.del_box is None and forever.del_table is None     # no data: nothing to delete
     layout = retail.panel.layout()
     assert layout.itemAt(0).widget() is retail.box and layout.itemAt(1).widget() is retail.del_box
+
+
+def test_a_bank_character_is_saved_at_once_and_can_be_taken_back(window):
+    tile = SimpleNamespace(variant="_retail_", values={"char": [("Bank-Realm", "Bank")]}, bank_char=window._searchable(QComboBox()),
+                           bank_table=QTableWidget(0, 2), bank_note=QLabel(), bank_message=QLabel())
+    tile.bank_char.addItem("Bank", "Bank-Realm")
+    tile.bank_char.setCurrentIndex(0)
+    window._bank_add(tile)
+    assert config.load()[0]["bank_chars"] == {"_retail_": ["Bank-Realm"]} and tile.bank_table.rowCount() == 1
+    assert {"type": "bank", "value": "Bank-Realm"} in window._page_rules("_retail_")
+    tile.bank_table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+    window._bank_remove(tile)
+    assert config.load()[0]["bank_chars"] == {} and tile.bank_table.rowCount() == 0
 
 
 def test_the_form_offers_the_characters_of_the_data_and_the_list_shows_what_was_picked(window, qtbot, stats_data):

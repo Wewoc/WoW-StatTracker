@@ -85,8 +85,15 @@
   #mapm_flights:checked ~ #mapWrap .m-flights, #mapm_both:checked ~ #mapWrap .m-flights, #mapm_both:checked ~ #mapWrap .m-time,
   #mapm_time:checked ~ #mapWrap .m-time, #mapm_herb:checked ~ #mapWrap .m-herb, #mapm_mine:checked ~ #mapWrap .m-mine,
   #mapm_skin:checked ~ #mapWrap .m-skin, #mapm_fish:checked ~ #mapWrap .m-fish, #mapm_disenchant:checked ~ #mapWrap .m-disenchant { display: block; }
-  #zonest td.num { white-space: nowrap; }
-  #zonest td { vertical-align: top; }
+  #mapm_levelh:checked ~ #mapWrap .m-levelh, #mapm_goldh:checked ~ #mapWrap .m-goldh, #mapm_killsh:checked ~ #mapWrap .m-killsh { display: block; }
+  #zones > input { margin: 10px 2px 0 0; }
+  #zones > label { color: var(--fg); font-size: .85rem; margin-right: 14px; cursor: pointer; }
+  #zonesWrap .zv-level, #zonesWrap .zv-yield { display: none; }   /* the views of the zones: one of three is shown */
+  #zview_level:checked ~ #zonesWrap table.zv-level, #zview_yield:checked ~ #zonesWrap table.zv-yield { display: table; }
+  #zview_level:checked ~ #zonesWrap div.zv-level, #zview_yield:checked ~ #zonesWrap div.zv-yield { display: block; }
+  #zview_level:checked ~ #zonesWrap .zv-gather, #zview_yield:checked ~ #zonesWrap .zv-gather { display: none; }
+  #zonesWrap td.num { white-space: nowrap; }
+  #zonesWrap td { vertical-align: top; }
   #zonest summary { color: var(--dim); font-size: .72rem; }   /* the single items of a zone fold out under its name */
   #recent td.num { white-space: nowrap; }
   #recent th, #recent td { padding-left: 7px; padding-right: 7px; }
@@ -138,6 +145,14 @@
   .tile .tname { color: var(--dim); font-size: .82rem; }
   .tile .tval { color: var(--gold); font-size: 1.5rem; font-weight: 700; margin: 2px 0; font-variant-numeric: tabular-nums; }
   .tile .tscope { font-size: .85rem; }
+  .goals { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
+  .goals .gtitle { color: var(--dim); font-size: .82rem; }
+  .goal { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 0; border-top: 1px solid var(--line); margin-top: 6px; }
+  .goal .gname { flex: 1 1 200px; }
+  .goal .gname .small { display: block; color: var(--dim); }
+  .goal .gval { flex: 1 1 260px; font-variant-numeric: tabular-nums; }
+  .goal .gleft { flex: 1 1 220px; color: var(--gold); }
+  .goal .gleft .small { color: var(--dim); }
   [data-slot] { display: contents; }   /* a numbered place (src/pages/blocks/layout.py) adds no box of its own */
 </style>
 </head>
@@ -146,6 +161,7 @@
 <div class="sub" id="gen"></div>
 
 <div data-slot="10"></div>
+<div data-slot="17"></div>
 <div data-slot="1"></div>
 <div data-slot="13"></div>
 <div data-slot="11"></div>

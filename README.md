@@ -6,9 +6,9 @@ StatTracker reads the **game statistics** of your World of Warcraft characters t
 
 ![Animated tour with invented demo data: the table comparing the characters, the groups, the heatmaps of the play time, the map with flight routes and a history chart.](docs/images/tour-en.gif)
 
-- **Compare** all characters side by side, with Top 5 tiles, groups, rates per hour and an Excel export
+- **Compare** all characters side by side, with Top 5 tiles, your own goals with an estimate, groups, rates per hour and an Excel export
 - **History** for every character: charts of the statistics, gold and equipment over time
-- **Zones, gathering and movement** on maps: where you were, what you gathered, which routes you flew
+- **Zones, gathering and movement** on maps: where you were, what you gathered, which routes you flew, and where leveling and gold pay off (per hour)
 - **Play sessions**: how often, how long and when you play
 - **In game** (the addon alone): a live window, details per zone and a map
 - **Local AI** (optional): ask about your statistics in your own words, or connect your own AI program (MCP) - [more](https://github.com/Wewoc/WoW-StatTracker/tree/main/docs/usermanual#ai-chat-local-model)

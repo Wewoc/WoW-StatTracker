@@ -8,6 +8,7 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 
 - Windows-Programm mit eigenem Fenster: Die Statistik-Seite wird darin gezeigt, ein Browser muss nicht eingerichtet werden; deutsche und englische Oberfläche, sechs Farbschemata
 - **Top 5**: fünf Kacheln oben auf der Seite, jede mit einem Wert, den du wählst (eine Statistik, zusammengefasst für alle Charaktere, eine Klasse, Rasse, Fraktion, einen Realm oder einen einzelnen Charakter)
+- **Persönliche Ziele**: eine Liste unter den Top 5 mit dem, was von einem Ziel erreicht ist (eine Statistik, Spielzeit, ein Level oder dein Gold), in Prozent, und wann du es voraussichtlich schaffst
 - Raten pro Spielstunde (Kills, Tode, Gold) je Charakter und insgesamt; lässt sich eine Zahl nicht berechnen, nennt die Seite den Grund
 - **Zuletzt dazugekommen**: was jeder Charakter seit einem früheren Scan dazubekommen hat (getötete Kreaturen, Todesstöße, Tode, Gold, Level), mit dem Wert pro Spielstunde
 - **Sitzungen**: je Charakter die Zahl der Spielsitzungen, ihre durchschnittliche und gesamte Dauer und die letzte mit ihrer Gold-Änderung (zeichnet das Addon ab 0.3.0 auf)
@@ -34,6 +35,7 @@ StatTracker liest die **Spielstatistiken** deiner World-of-Warcraft-Charaktere �
 - [Bewegungskarte](#bewegungskarte)
 - [Das Fenster](#das-fenster)
 - [Top 5](#top-5)
+- [Persönliche Ziele](#persönliche-ziele)
 - [Charaktere](#charaktere)
 - [KI-Chat (lokales Modell)](#ki-chat-lokales-modell)
 - [Live-Fenster im Spiel](#live-fenster-im-spiel)
@@ -85,6 +87,8 @@ Die Slots zeigen die Item-Bilder des Spiels, wenn StatTracker sie hat. Beim Einl
 
 Das Addon hält fest, in welcher Zone du bist und was du beim Sammeln aus dem Beutefenster nimmst: Kräuter, Erz, Leder, Fisch und entzauberte Materialien (Holz wird nicht gezählt; Truhen und die normale Beute von Kreaturen zählen nicht). Die Statistik-Seite zeigt das für die angehakten Charaktere in zwei Blöcken. **Zonen** ist eine Tabelle je Zone: Zeit, die AFK-Zeit darin und die Zahl der Gegenstände je Art, die Gegenstände selbst einen Klick weiter. **Karte** zeigt die Kontinente in Grau, die besuchten Zonen nach Zeit oder nach einer Sammelart eingefärbt; den Wert nennt der Mauszeiger. *Flüge* und *Zeit + Flüge* zeichnen deine Flugrouten als Linien, je öfter geflogen, desto dicker; die Auswahl erscheint, sobald es Flüge gibt. Daneben nennt dann eine Liste jede Strecke (Start → Ziel, Namen ab Addon 0.6.2) mit der Zahl der Flüge; ein Klick zeigt nur diese Linie. Hauptstädte haben keinen eigenen Umriss und erscheinen als Punkt. In der Zeit steckt auch Questen und Herumstehen, eine Menge je Stunde ist also keine reine Farmrate.
 
+Gibt es Sitzungen, die das aufgezeichnet haben (Erfahrung je Sitzung ab Addon 0.6.4), hat **Zonen** drei Ansichten: **Sammeln** (wie oben), **Leveln** (Zeit, Levelbereich, XP je Stunde, Level-Prozent je Stunde, Quests) und **Ertrag** (Gold und Kills je Stunde, Tode). Eine Rate zählt nur die Zeit, in der der Wert gezählt wurde, ohne AFK-Zeit, und erst ab 10 Minuten; sonst steht ein Strich. Ab Addon 0.6.5 zählt Gold je Zone, was hereinkam, während kein Händler-, Post-, Auktionshaus-, Handels- oder Bankfenster offen war; von Addon 0.6.4 aufgezeichnete Daten enthalten noch alles Eingenommene. Die **Karte** kann die Zonen außerdem nach Level-Prozent, Gold und Kills je Stunde färben. Bankcharaktere (siehe *Charaktere*) fehlen in Leveln, Ertrag und diesen Raten.
+
 ![Der Block Karte: zwei Kontinente in Grau, die besuchten Zonen nach der dort verbrachten Zeit von Gelb bis Rot eingefärbt, Flugrouten als blaue Linien. Erfundene Demo-Daten.](../images/map-de.png)
 
 ![Der Block Zonen: je Zone die Zeit, die AFK-Zeit und die Zahl der Kräuter, Erze, Leder und Fische. Erfundene Demo-Daten.](../images/zones-de.png)
@@ -95,6 +99,8 @@ Die Karte entsteht aus deiner eigenen WoW-Installation: Beim Einlesen setzt Stat
 
 Ab Addon 0.6.1 merkt sich das Addon einmal je Sekunde, wo du bist, während du dich bewegst, und wie: zu Fuß, schwimmend, auf dem Mount, fliegend oder in einer Druidengestalt. Gezählt werden die Sekunden je Stelle der Zone, nicht die Reihenfolge, es ist also eine Heatmap und keine Route. Stehen, Flugrouten, Instanzen, Fahrzeuge und die Zeit als Geist zählen nicht als Bewegung. Mit `/statmoves off` (oder dem Kontrollkästchen in den Optionen des Spiels) schaltest du es aus; `/statmoves reset` löscht das Aufgezeichnete.
 
+Ab Addon 0.6.5 merkt sich das Addon außerdem je Stelle, wie lange du dort warst (auch im Stehen, nicht während AFK), wie viel davon im Kampf, Tode, Erfahrung und eingenommenes Gold. Gold, das du bei offenem Händler, Briefkasten, Auktionshaus, Handel oder Bank bekommst, wird keiner Stelle zugeordnet. Derselbe Schalter und dasselbe Zurücksetzen gelten dafür. Auf einer Zonenseite der Bewegungskarte zeigt **Färben nach** Bewegung, Aufenthalt, Kampf, Erfahrung, verdientes Gold oder Tode (nur, wozu es Daten gibt), und der Mauszeiger auf einer Stelle nennt ihre Werte; hat ein Feld von 10 × 10 Stellen mindestens 5 Minuten Aufenthalt, auch XP und Gold je Stunde in diesem Umfeld, ohne Bankcharaktere. Das Fenster des Addons zeigt diese Werte nicht an.
+
 Ab Addon 0.6.3 zeigt eine Zonenseite außerdem deinen gesamten **Aufenthalt** in der Zone seit Beginn der Bewegungsaufzeichnung und wie viel davon du in Bewegung, im Kampf, tot, erholt, in einer Gruppe oder AFK warst. Diese Zeilen überschneiden sich und lassen sich nicht addieren. Auf dem Kontinent zählt die Zeit der Flüge zu **Mounts and more** (Flüge ab dann).
 
 Im Programm hat der Block **Karte** den Link *Bewegungskarte öffnen*. Dort wählst du den Kontinent und klickst eine Zone an; die Zone erscheint als Minikarte des Spiels (Kalimdor und Östliche Königreiche, sonst als gemalte Karte), mit Zoom per Mausrad. Neben der Karte stehen die Bewegungszeit und der Anteil jeder Fortbewegungsart; Mounts und Reisegestalten sind als **Mounts and more** zusammengefasst, und ein Klick auf eine Zeile zeigt nur diese Art. Im Spiel bietet das Kartenfenster des Addons für den gespielten Charakter **Bewegung** an, und ein Klick auf eine Zone zeigt sie groß.
@@ -103,7 +109,7 @@ Die Seiten liegen im Ordner `stats_map` neben der Statistik-Seite (`stats_<Versi
 
 ## Das Fenster
 
-Das Fenster hat vier Reiter. **Einstellungen** enthält Spielordner, Spielversion und Account, die Optionen (Spielversionen, Update-Prüfung, Item-Bilder, das *Design*), die Knöpfe und das Protokoll. **Seite** zeigt die Statistik-Seite im Fenster; *Neu laden* liest die Datei erneut, und *Im Browser öffnen* öffnet eine **Momentaufnahme** dessen, was das Fenster jetzt zeigt - die angehakten Charaktere, Filter, Sortierung, Gruppierung und hinzugefügte Statistiken - als Datei `stats_snapshot.html` neben der Statistik-Seite (sie wird bei jedem Klick neu geschrieben). Im Browser sind die Bedienelemente der Momentaufnahme gesperrt, weil eine Seite dort keine Verbindung zum Programm hat: Sie ist ein Stand, keine mitlaufende Kopie. **Top 5** stellt die Kacheln ein (unten). **Charaktere** lässt Charaktere weg oder löscht sie (unten).
+Das Fenster hat diese Reiter. **Einstellungen** enthält Spielordner, Spielversion und Account, die Optionen (Spielversionen, Update-Prüfung, Item-Bilder, das *Design*), die Knöpfe und das Protokoll. **Seite** zeigt die Statistik-Seite im Fenster; *Neu laden* liest die Datei erneut, und *Im Browser öffnen* öffnet eine **Momentaufnahme** dessen, was das Fenster jetzt zeigt - die angehakten Charaktere, Filter, Sortierung, Gruppierung und hinzugefügte Statistiken - als Datei `stats_snapshot.html` neben der Statistik-Seite (sie wird bei jedem Klick neu geschrieben). Im Browser sind die Bedienelemente der Momentaufnahme gesperrt, weil eine Seite dort keine Verbindung zum Programm hat: Sie ist ein Stand, keine mitlaufende Kopie. **Top 5** stellt die Kacheln ein und **Ziele** deine persönlichen Ziele (beides unten). **Charaktere** lässt Charaktere weg oder löscht sie (unten).
 
 ![Das Programmfenster, Reiter Einstellungen: Spielordner und Account, die Optionen, die Gruppe Addon (Spielversion, installieren, deinstallieren), die Aktionen und das Protokoll.](../images/app-de.png)
 
@@ -117,6 +123,16 @@ Eingestellt werden sie im Reiter **Top 5**: Einen Teil des Namens einer Statisti
 
 ![Der Reiter Top 5: fünf Zeilen mit Statistik, Funktion, Bereich und Auswahl und der Knopf zum Speichern und Neuschreiben der Seite.](../images/top5-de.png)
 
+## Persönliche Ziele
+
+Im Reiter **Ziele** legst du ein Ziel an: die Art (eine Statistik, Spielzeit, Level oder dein Gold), für einen Charakter, alle zusammen oder alle einer Fraktion (die Kriegsmeutenbank zählt nur bei allen zusammen), die Zielzahl (Gold in Gold, Spielzeit in Stunden) und wie viele Tage die Prognose zurückschaut (Standard 30). *Ziel hinzufügen* speichert es und schreibt die Seite der Spielversion neu; ein Ziel markieren und *Markiertes Ziel entfernen* nimmt es wieder heraus. Die Zahl der Ziele ist nicht begrenzt, und jede Spielversion hat ihre eigenen.
+
+Die Seite listet sie unter den Top 5: was vom Ziel erreicht ist, auch in Prozent, was im Zeitraum dazukam und wie viele Tage oder Wochen bei diesem Tempo etwa noch fehlen. Das Tempo zählt je Kalendertag, eine Spielpause verlängert die Schätzung also. Ohne Zuwachs oder mit weniger als einem Tag Verlauf sagt die Seite das, statt zu raten. Ein Level-Ziel für alle Charaktere meint den höchsten.
+
+- **Gold** ist der Kontostand am Ende der neuesten Sitzung jedes Charakters, bei allen zusammen plus die Kriegsmeutenbank (Retail, ab Addon 0.6.6). Ein Charakter ohne aufgezeichnete Sitzungen zählt nicht mit. Eine geleerte Kriegsmeutenbank wird vermerkt, wenn die Sitzung, in der du sie leerst, vorher einen Betrag gelesen hat und mindestens eine Minute dauert; sonst zählt der letzte Betrag weiter.
+- **Level-Ziele in WoW Forever** (bis Level 60) werden in Erfahrung gerechnet, weil ein Level am Ende ein Vielfaches eines Levels am Anfang kostet. Die Tabelle der Erfahrung je Level ist Teil des Programms und muss nach einem Spiel-Patch eventuell angepasst werden. In Retail zählt jedes Level gleich.
+
+
 ## Charaktere
 
 Der Reiter **Charaktere** hat für jede aktivierte Spielversion einen Block (die Version wählst du oben); eine Version ohne Daten zeigt stattdessen einen Hinweis.
@@ -124,6 +140,8 @@ Der Reiter **Charaktere** hat für jede aktivierte Spielversion einen Block (die
 **Ignorieren** hält Charaktere aus den Ausgaben heraus und verliert nichts: Datenbank und Addon behalten jeden Scan, und die Regeln gelten bei jedem Erzeugen der Seite, der Verlaufsseiten oder der Excel-Datei neu. Im Formular wählst du eine *Art* (Klasse, Rasse, Fraktion, Realm, einen Charakter oder *Level unter* einer Zahl), den *Wert* aus der Liste und für welche Ausgaben es gilt (*Seite*, das schließt die Verlaufsseiten ein, und/oder *Excel*), dann *Zur Liste hinzufügen*. Die Liste zeigt jede Regel mit ihren Zielen und wie viele Charaktere sie trifft; "unbekannt" ist auch ein Wert (Charaktere, die vor der Aufnahme von Klasse und Rasse gescannt wurden). Mehrere Regeln gelten zusammen: Ein Charakter fehlt, sobald eine davon ihn trifft. Beim Level zählt der neueste Scan, ein Charakter, der die Grenze erreicht, erscheint also mit seiner ganzen Geschichte. Änderungen sind ein Entwurf ("Geändert, noch nicht angewendet"), bis du *Anwenden* drückst: Das speichert die Liste in den Einstellungen und schreibt die Seite und die Verlaufsseiten dieser Spielversion neu (die Verlaufsseite eines ausgeblendeten Charakters wird gelöscht und entsteht wieder, wenn die Regel entfällt). Die Seiten der anderen Spielversionen folgen beim nächsten Einlesen, die Excel-Datei beim nächsten Export. Jede Spielversion hat ihre eigene Liste.
 
 **Löschen** entfernt einen Charakter endgültig aus der Datenbank einer Spielversion, zum Beispiel einen, den du im Spiel gelöscht hast. Den Charakter wählen, in die Löschliste aufnehmen und *Anwenden* drücken: Eine Rückfrage nennt die Charaktere, bei *Nein* passiert nichts. Bei *Ja* kopiert StatTracker zuerst die Datenbank nach `data/backups/delete/`, löscht dann alle Scans, die Ausrüstung und den Ruf dieser Charaktere in einem Schritt (ganz oder gar nicht) und schreibt die Seiten neu. Die gelöschten Charaktere kommen auf eine **Blacklist**, die unter der Liste steht: Das Addon behält einen Charakter in seiner Datei, auch wenn du ihn im Spiel löschst, ohne Blacklist würde ihn das nächste Einlesen zurückholen. Nimmst du einen Eintrag von der Blacklist (ankreuzen, *Markierte von der Blacklist entfernen*), liest das nächste Einlesen diesen Charakter wieder ein, soweit die Datei ihn noch enthält; der Eintrag eines Charakters, den du im Spiel gelöscht hast, darf einfach stehen bleiben. Um ein Löschen nachträglich rückgängig zu machen, spiele die Kopie zurück, wie unter "Wo liegen meine Daten?" beschrieben.
+
+**Bankcharaktere** markiert Charaktere, die nur Gold und Waren halten. Einen wählen und *Als Bankcharakter merken* drücken; die Liste wird sofort gespeichert und die Seite neu geschrieben. Ein Bankcharakter bleibt auf der Seite; nur wo Zonen verglichen werden (Leveln, Ertrag, die Raten auf den Karten), zählt er nicht mit.
 
 ## KI-Chat (lokales Modell)
 
@@ -155,7 +173,7 @@ Charaktere, die der Reiter *Charaktere* von der Seite fernhält, sind auch hier 
 
 ## Live-Fenster im Spiel
 
-Das Addon allein, ohne das Programm, zeigt ein kleines **Live-Fenster** für den Charakter, den du gerade spielst. Das Addon installieren (Schritt 4 des Schnellstarts), mehr ist nicht nötig. `/statlive` blendet das Fenster ein oder aus (es lässt sich als Makro auf eine Taste legen), `/statlive text` schreibt die Werte in den Chat, `/statlive watch` verfolgt jede Änderung, und `/statlive lock` hält das Fenster fest, damit man es nicht aus Versehen verschiebt (`/statlive unlock` gibt es frei).
+Das Addon allein, ohne das Programm, zeigt ein kleines **Live-Fenster** für den Charakter, den du gerade spielst. Das Addon installieren (Schritt 4 des Schnellstarts), mehr ist nicht nötig. `/statlive` blendet das Fenster ein oder aus (es lässt sich als Makro auf eine Taste legen), `/statlive text` schreibt die Werte in den Chat, `/statlive watch` verfolgt jede Änderung, und `/statlive lock` hält das Fenster fest, damit man es nicht aus Versehen verschiebt (`/statlive unlock` gibt es frei). Das Schloss neben dem Schließen-Knopf tut dasselbe.
 
 ![Illustration des Live-Fensters: seit wann der Charakter erfasst wird, fünf Statistiken mit der Änderung seit dem Einloggen, Session-Gold, Spielzeit, Raten pro Stunde, Erfahrung pro Stunde, die aktuelle Zone, das Gesammelte und die Knöpfe Details und Karte. Erfundene Demo-Werte; die Illustration ist aus den Texten des Addons gezeichnet, kein Screenshot des Spiels, und im Spiel sieht es anders aus.](../images/live-de.png)
 

@@ -207,3 +207,23 @@ def test_a_statistic_that_drops_is_not_counted_again_when_it_comes_back():
     wait(lua, 70)
     logout(lua)
     assert zone(lua).kills == 2
+
+
+def test_experience_and_money_received_are_also_told_to_the_cell():
+    lua = boot(before=XPGAME + "TOLD = {}")
+    lua.execute('NS.Moves = { Spot = function(what, amount) if amount > 0 then TOLD[#TOLD + 1] = what .. "=" .. amount end end }')
+    wait(lua, 60)
+    lua.execute('XP = 500; Fire("PLAYER_XP_UPDATE", "player"); MONEY = 300; Fire("PLAYER_MONEY"); MONEY = 250; Fire("PLAYER_MONEY")')
+    assert lua.eval('table.concat(TOLD, " ")') == "xp=300 gold=300"
+
+
+def test_money_received_while_a_window_is_open_counts_for_no_zone_but_for_the_session():
+    lua = boot(before=XPGAME)
+    lua.execute('NS.Moves = { Trading = function() return OPEN end }')
+    wait(lua, 60)
+    lua.execute('OPEN = true; MONEY = 300; Fire("PLAYER_MONEY"); MONEY = 250; Fire("PLAYER_MONEY")')
+    lua.execute('OPEN = false; MONEY = 270; Fire("PLAYER_MONEY")')
+    wait(lua, 60)
+    logout(lua)
+    assert (zone(lua).gained, zone(lua).spent) == (20, 50)
+    assert (record(lua).money.gained, record(lua).money.spent) == (320, 50)
